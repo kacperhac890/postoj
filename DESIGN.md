@@ -18,7 +18,7 @@ Scena: rano monitor w biurze przy rozliczeniach, w dzień telefon w aucie w sło
 
 ## Pulpit
 - Na górze ciemne pasmo z wynikiem tygodnia: duża kwota, jedno zdanie werdyktu i pasek przepływu (kierowcy, paliwo, auta, spółka, reszta to wynik w kolorze sygnału). Przy stracie koszty wychodzą poza przychód, nadwyżka jest kreskowana na czerwono.
-- Pod spodem: lewa kolumna to sprawy do załatwienia, prawa to stawka na godzinę, godziny na auto i trend ośmiu tygodni.
+- Pod spodem: lewa kolumna to sprawy do załatwienia, prawa to stawka na godzinę, obłożenie aut z grafiku i trend ośmiu tygodni.
 
 ## Kształt
 - Promień 14 px dla paneli, 9 px dla kontrolek, pełny dla znaczników.
@@ -43,7 +43,7 @@ Scena: rano monitor w biurze przy rozliczeniach, w dzień telefon w aucie w sło
 - Grafik: na komputerze siatka tydzień × auta × dniówka i nocka (natywne pola wyboru), dziś podświetlone;
   na telefonie jeden dzień naraz z przełącznikiem dni. Konflikt: czerwona ramka (dwa auta naraz), bursztynowa
   (brak odpoczynku). Słońce i księżyc odróżniają zmiany obok nazw, nie zamiast nich.
-- Pulpit na telefonie w kolejności ważności: wynik tygodnia, sprawy do załatwienia, stawka, godziny, trend.
+- Pulpit na telefonie w kolejności ważności: wynik tygodnia, sprawy do załatwienia, stawka, obłożenie, trend.
 - Listy aut i kierowców mają wyszukiwanie i filtry z licznikami (od czterech pozycji).
 
 ## Logowanie

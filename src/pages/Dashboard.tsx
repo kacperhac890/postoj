@@ -23,7 +23,9 @@ import { RateTrack, WeekBars } from "../charts/charts";
 import { breakEvenRate, scenarioFromFleet, settle, weekResult } from "../domain/engine";
 import { daysUntil, num1, pct, plural, toIso, zl } from "../domain/format";
 import { PREP_STEPS, STATUS_LABEL } from "../domain/labels";
-import type { Entry } from "../domain/types";
+import type { Vehicle } from "../domain/types";
+import { LOW_OCCUPANCY, SHIFTS_PER_WEEK, carWeeks, checkEntry, driverPlan, fleetOccupancy } from "../domain/occupancy";
+import type { CarWeek } from "../domain/occupancy";
 import { DUTIES, DUTY_LABEL, addDays, dayLabel, driverWeeks, inWeek as inWeekSchedule, keyOf, slotKey } from "../domain/schedule";
 import { currentWeek, lastFullWeek, shiftWeek, weekNumber, weekRange } from "../domain/week";
 import { useFleet } from "../store/useFleet";
@@ -62,6 +64,14 @@ function FleetDashboard() {
 
   const inWeek = useMemo(() => entries.filter((e) => e.week === week), [entries, week]);
   const r = useMemo(() => weekResult(inWeek, vehicles, params), [inWeek, vehicles, params]);
+
+  /* Obłożenie aut liczymy z grafiku (obsadzone zmiany razy długość zmiany),
+     nie z rozliczeń: jest znane od razu i trafia na właściwe auto. */
+  const cars = useMemo(
+    () => carWeeks(vehicles, schedule, entries, week, params.lpgShiftHours),
+    [vehicles, schedule, entries, week, params.lpgShiftHours],
+  );
+  const occ = useMemo(() => fleetOccupancy(cars, vehicles), [cars, vehicles]);
 
   /* Próg rentowności dla tej floty i tych godzin: przy jakiej stawce
      z aplikacji tydzień wychodzi na zero. Przybliżenie, bo model zakłada
@@ -154,6 +164,25 @@ function FleetDashboard() {
       list.push({
         icon: Receipt,
         text: `${missing} ${plural(missing, "kierowca", "kierowców", "kierowców")} z grafiku bez danych za tydzień ${weekNumber(week)}`,
+        to: "/rozliczenia",
+        tone: "amber",
+      });
+
+    /* Rozliczenia, które nie zgadzają się z grafikiem albo same ze sobą. */
+    const doubtful = inWeek.filter((e) =>
+      checkEntry(
+        e,
+        driverPlan(schedule, week, e.driverId, params.lpgShiftHours),
+        vehicles,
+        params,
+        (id) => plateOf.get(id) ?? "usunięte auto",
+      ).some((c) => c.level === "warn"),
+    ).length;
+    if (doubtful > 0)
+      list.push({
+        icon: Receipt,
+        text: `${doubtful} ${plural(doubtful, "rozliczenie", "rozliczenia", "rozliczeń")} do sprawdzenia w tygodniu ${weekNumber(week)}`,
+        detail: "sprawdź dane",
         to: "/rozliczenia",
         tone: "amber",
       });
@@ -274,8 +303,6 @@ function FleetDashboard() {
     { label: "Auta", hint: "leasing, ubezpieczenie, serwis", value: -r.fixedCars, kind: "out" },
     { label: "Spółka", hint: "zarząd, księgowość", value: -r.overhead, kind: "out" },
   ] as const;
-  const working = vehicles.filter((v) => v.status === "active").length;
-  const hoursPerCar = working > 0 ? r.hours / working : 0;
   const above = breakEven !== null && r.avgRate >= breakEven;
   const urgent = tasks.filter((t) => t.tone === "red").length;
 
@@ -391,31 +418,46 @@ function FleetDashboard() {
             </p>
           </Panel>
 
-          <Panel
-            title="Godziny na auto"
-            aside={`cel ${params.targetHoursPerCar} h tygodniowo`}
-            className="order-4 lg:order-none"
-          >
+          <Panel title="Obłożenie aut" aside="z grafiku" className="order-4 lg:order-none">
             <div className="flex items-baseline justify-between gap-3">
               <span className="figure text-[2rem] leading-none font-[620] text-ink">
-                <Tween value={hoursPerCar} format={(v) => `${num1(v)} h`} />
+                <Tween value={occ.plannedPerCar} format={(v) => `${num1(v)} h`} />
               </span>
-              <span className="num text-[0.8125rem] text-ink-2">{pct(r.utilization)} wykorzystania</span>
+              <span className="num text-[0.8125rem] text-ink-2">{pct(occ.occupancy)} tygodnia</span>
             </div>
             <div
               className="mt-4 h-2 overflow-hidden rounded-full bg-sunken"
               role="img"
-              aria-label={`Wykorzystanie ${pct(r.utilization)}`}
+              aria-label={`Obłożenie ${pct(occ.occupancy)} zmian tygodnia`}
             >
               <div
                 className="bar-grow h-full w-full rounded-full bg-green"
-                style={{ transform: `scaleX(${Math.min(1, r.utilization)})`, "--i": 3 } as CSSProperties}
+                style={{ transform: `scaleX(${Math.min(1, occ.occupancy)})`, "--i": 3 } as CSSProperties}
               />
             </div>
-            <p className="mt-2.5 text-[0.75rem] text-ink-3">
-              Liczone dla {working} {plural(working, "auta, które jeździ", "aut, które jeżdżą", "aut, które jeżdżą")}.
+            <p className="mt-2.5 text-[0.75rem] leading-snug text-ink-3">
+              {occ.cars > 0
+                ? `Średnio na auto: ${num1(occ.shifts / occ.cars)} z ${SHIFTS_PER_WEEK} zmian po ${num1(params.lpgShiftHours)} h, ${occ.cars} ${plural(occ.cars, "auto", "auta", "aut")}.`
+                : "Żadne auto nie jeździ w tym tygodniu."}
             </p>
-            <CarHours week={week} entries={inWeek} target={params.targetHoursPerCar} />
+            {occ.onlinePerCar !== null ? (
+              <p className="mt-1 text-[0.75rem] leading-snug text-ink-3">
+                Online z rozliczeń:{" "}
+                <span
+                  className={cn(
+                    "num font-medium",
+                    occ.onlinePerCar < params.targetHoursPerCar ? "text-amber" : "text-green-ink",
+                  )}
+                >
+                  {num1(occ.onlinePerCar)} h na auto
+                </span>{" "}
+                przy celu {params.targetHoursPerCar} h
+                {occ.onlineShare !== null ? `, ${pct(occ.onlineShare)} czasu zmian` : ""}.
+              </p>
+            ) : occ.shifts > 0 ? (
+              <p className="mt-1 text-[0.75rem] leading-snug text-ink-3">Godziny online dojdą z rozliczeń.</p>
+            ) : null}
+            <CarHours rows={cars} vehicles={vehicles} low={occ.low} />
           </Panel>
 
           <Panel title="Ostatnie osiem tygodni" aside="wynik przed CIT" className="order-5 lg:order-none">
@@ -671,17 +713,23 @@ function WeekLedger({
 }
 
 /* ------------------------------------------------------------------
-   Godziny poszczególnych aut: rozwijana lista w panelu „Godziny na auto”.
-   Godziny online z rozliczeń tego tygodnia na tle celu, obok obsada
-   z grafiku (ile z 14 zmian ma kierowcę). Klik w auto otwiera jego kartę.
+   Obłożenie poszczególnych aut: rozwijana lista w panelu „Obłożenie aut”.
+   Godziny z grafiku (obsadzone zmiany razy długość zmiany) na tle 14 zmian,
+   obok godziny online z rozliczeń, rozdzielone według zmian kierowców.
+   Klik w auto otwiera jego kartę.
    ------------------------------------------------------------------ */
 
 const OPEN_KEY = "postoj-dash-car-hours";
-const SHIFTS_PER_WEEK = 14;
 
-function CarHours({ week, entries, target }: { week: string; entries: Entry[]; target: number }) {
-  const vehicles = useFleet((s) => s.vehicles);
-  const schedule = useFleet((s) => s.schedule);
+function CarHours({
+  rows: data,
+  vehicles,
+  low,
+}: {
+  rows: CarWeek[];
+  vehicles: Vehicle[];
+  low: number;
+}) {
   const [open, setOpen] = useState(() => {
     try {
       return localStorage.getItem(OPEN_KEY) === "1";
@@ -700,36 +748,19 @@ function CarHours({ week, entries, target }: { week: string; entries: Entry[]; t
     });
 
   const rows = useMemo(() => {
-    const hours = new Map<string, number>();
-    const drivers = new Map<string, Set<string>>();
-    for (const e of entries) {
-      if (!e.vehicleId) continue;
-      hours.set(e.vehicleId, (hours.get(e.vehicleId) ?? 0) + e.hours);
-    }
-    const shifts = new Map<string, number>();
-    for (const a of inWeekSchedule(schedule, week)) {
-      shifts.set(a.vehicleId, (shifts.get(a.vehicleId) ?? 0) + 1);
-      const set = drivers.get(a.vehicleId) ?? new Set<string>();
-      set.add(a.driverId);
-      drivers.set(a.vehicleId, set);
-    }
+    const byId = new Map(data.map((r) => [r.vehicleId, r]));
     return vehicles
-      .map((v) => ({
-        v,
-        hours: hours.get(v.id) ?? 0,
-        shifts: shifts.get(v.id) ?? 0,
-        crew: drivers.get(v.id)?.size ?? 0,
-      }))
+      .map((v) => ({ v, c: byId.get(v.id)! }))
+      .filter((r) => r.c)
       .sort(
         (a, b) =>
           Number(b.v.status === "active") - Number(a.v.status === "active") ||
-          a.hours - b.hours ||
+          a.c.planned - b.c.planned ||
           a.v.plate.localeCompare(b.v.plate, "pl"),
       );
-  }, [vehicles, schedule, entries, week]);
+  }, [data, vehicles]);
 
   if (vehicles.length === 0) return null;
-  const low = rows.filter((r) => r.v.status === "active" && r.hours < target * 0.6).length;
 
   return (
     <div className="-mx-4 mt-4 border-t border-line md:-mx-5">
@@ -741,10 +772,10 @@ function CarHours({ week, entries, target }: { week: string; entries: Entry[]; t
         className="group flex w-full items-center gap-2 px-4 py-3 text-left text-[0.875rem] font-medium text-ink hover:bg-sunken md:px-5"
       >
         <span className="flex-1">
-          {open ? "Ukryj auta" : "Pokaż godziny każdego auta"}
+          {open ? "Ukryj auta" : "Pokaż obłożenie każdego auta"}
           {low > 0 ? (
             <span className="ml-2 font-normal text-amber">
-              {low} {plural(low, "auto", "auta", "aut")} poniżej 60% celu
+              {low} {plural(low, "auto", "auta", "aut")} poniżej {pct(LOW_OCCUPANCY)} zmian
             </span>
           ) : null}
         </span>
@@ -763,39 +794,41 @@ function CarHours({ week, entries, target }: { week: string; entries: Entry[]; t
         inert={!open}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_4.5rem] items-center gap-x-3 px-4 pb-1 text-[0.6875rem] text-ink-3 md:px-5">
+          <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.75rem] items-center gap-x-3 px-4 pb-1 text-[0.6875rem] text-ink-3 md:px-5">
             <span>Auto</span>
-            <span>Godziny online</span>
-            <span className="text-right">Grafik</span>
+            <span>Z grafiku</span>
+            <span className="text-right">Online</span>
           </div>
           <ul className="pb-2">
-            {rows.map(({ v, hours, shifts, crew }) => {
-              const share = target > 0 ? hours / target : 0;
+            {rows.map(({ v, c }) => {
+              const share = c.shifts / SHIFTS_PER_WEEK;
               const active = v.status === "active";
-              const tone = !active ? "bg-ink-3/40" : share < 0.6 ? "bg-amber" : "bg-green";
+              const thin = active && share < LOW_OCCUPANCY;
+              const tone = !active ? "bg-ink-3/40" : thin ? "bg-amber" : "bg-green";
+              const idle = !active && c.shifts === 0;
               return (
                 <li key={v.id}>
                   <Link
                     to={`/flota?id=${v.id}`}
-                    title={`Otwórz kartę ${v.plate}`}
-                    className="grid grid-cols-[5.5rem_minmax(0,1fr)_4.5rem] items-center gap-x-3 px-4 py-2 transition-colors duration-150 hover:bg-sunken md:px-5"
+                    title={`${v.plate}: ${c.shifts} z ${SHIFTS_PER_WEEK} zmian (${c.day} ${plural(c.day, "dniówka", "dniówki", "dniówek")}, ${c.night} ${plural(c.night, "nocka", "nocki", "nocek")}), ${c.crew} ${plural(c.crew, "kierowca", "kierowców", "kierowców")}. Otwórz kartę auta.`}
+                    className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.75rem] items-center gap-x-3 px-4 py-2 transition-colors duration-150 hover:bg-sunken md:px-5"
                   >
                     <Plate>{v.plate}</Plate>
                     <div className="min-w-0">
                       <div className="flex items-baseline justify-between gap-2 text-[0.8125rem]">
                         <span className={cn("num font-medium", active ? "text-ink" : "text-ink-3")}>
-                          {hours > 0 ? `${num1(hours)} h` : active ? "brak rozliczeń" : STATUS_LABEL[v.status]}
+                          {idle ? STATUS_LABEL[v.status] : c.shifts > 0 ? `${num1(c.planned)} h` : "brak w grafiku"}
                         </span>
-                        {active && hours > 0 ? (
-                          <span className={cn("num text-[0.75rem]", share < 0.6 ? "text-amber" : "text-ink-3")}>
-                            {pct(share)}
+                        {!idle ? (
+                          <span className={cn("num text-[0.75rem] whitespace-nowrap", thin ? "text-amber" : "text-ink-3")}>
+                            {c.shifts}/{SHIFTS_PER_WEEK}
                           </span>
                         ) : null}
                       </div>
                       <div
                         className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-sunken"
                         role="img"
-                        aria-label={`${v.plate}: ${num1(hours)} z ${target} godzin`}
+                        aria-label={`${v.plate}: ${c.shifts} z ${SHIFTS_PER_WEEK} zmian, ${num1(c.planned)} h w grafiku`}
                       >
                         <div
                           className={cn("h-full rounded-full transition-[width] duration-500 ease-[var(--ease-out)]", tone)}
@@ -804,10 +837,14 @@ function CarHours({ week, entries, target }: { week: string; entries: Entry[]; t
                       </div>
                     </div>
                     <span
-                      className={cn("num text-right text-[0.75rem] whitespace-nowrap", shifts < SHIFTS_PER_WEEK && active ? "text-ink-2" : "text-ink-3")}
-                      title={`${shifts} z ${SHIFTS_PER_WEEK} zmian obsadzonych, ${crew} ${plural(crew, "kierowca", "kierowców", "kierowców")}`}
+                      className={cn("num text-right text-[0.75rem] whitespace-nowrap", c.settled ? "text-ink-2" : "text-ink-3")}
+                      title={
+                        c.settled
+                          ? `Godziny online z rozliczeń, ${c.planned > 0 ? `${pct(c.online / c.planned)} czasu z grafiku` : "auto bez zmian w grafiku"}`
+                          : "Brak rozliczeń z godzinami na tym aucie"
+                      }
                     >
-                      {shifts}/{SHIFTS_PER_WEEK} zmian
+                      {c.settled ? `${num1(c.online)} h` : "–"}
                     </span>
                   </Link>
                 </li>

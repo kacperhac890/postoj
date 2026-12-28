@@ -159,10 +159,20 @@ export function Settings() {
           </div>
         </Panel>
 
+        <Panel title="Grafik i obłożenie aut">
+          <div className="grid grid-cols-2 gap-3">
+            {num("lpgShiftHours", "Długość zmiany", "h", "Dniówka i nocka w grafiku.")}
+            {num("targetHoursPerCar", "Cel online na auto", "h", "Godzin online tygodniowo, jak w biznesplanie.")}
+          </div>
+          <p className="mt-3 text-[0.8125rem] leading-snug text-ink-3">
+            Obłożenie auta to obsadzone zmiany w grafiku (7 dniówek i 7 nocek w tygodniu) razy długość zmiany,
+            niezależnie od rozliczeń. Godziny online z rozliczeń porównujemy z czasem zmian i z celem.
+          </p>
+        </Panel>
+
         <Panel title="Szacunek paliwa">
           <div className="grid grid-cols-2 gap-3">
-            {num("lpgPerShiftGross", "LPG brutto na zmianę", "zł")}
-            {num("lpgShiftHours", "Długość zmiany", "h", "Koszt liczony proporcjonalnie do godzin online.")}
+            {num("lpgPerShiftGross", "LPG brutto na zmianę", "zł", "Liczone proporcjonalnie do godzin online.")}
           </div>
           <p className="mt-3 text-[0.8125rem] leading-snug text-ink-3">
             Używany, gdy w rozliczeniu tygodnia nie wpiszesz realnego kosztu paliwa z rachunków. Kalkulator zawsze
@@ -176,7 +186,6 @@ export function Settings() {
             {num("admin", "Księgowość i administracja", "zł", "Miesięcznie.")}
             {num("cit", "CIT", "%", undefined, true)}
             {num("weeksPerMonth", "Tygodni w miesiącu")}
-            {num("targetHoursPerCar", "Cel godzin na auto", "h", "Tygodniowo, do liczenia wykorzystania.")}
           </div>
         </Panel>
 

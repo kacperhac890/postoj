@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { CalendarBlank, CopySimple, Moon, Sun, Trash, Warning, X } from "@phosphor-icons/react";
-import { pct, plural, toIso } from "../domain/format";
+import { num1, pct, plural, toIso } from "../domain/format";
 import {
   DUTIES,
   DUTY_LABEL,
@@ -121,6 +121,8 @@ export function Schedule() {
   const fleetNight = working.reduce((s, v) => s + (usage.get(v.id)?.night ?? 0), 0);
   const capacity = working.length * 14;
   const filled = fleetDay + fleetNight;
+  const shiftHours = useFleet((s) => s.params.lpgShiftHours);
+  const perCar = working.length > 0 ? (filled * shiftHours) / working.length : 0;
   const onDay = (date: string, duty: Duty) => working.filter((v) => slots.has(slotKey(date, v.id, duty))).length;
   const inThisWeek = (k: string) => dates.some((d) => k.startsWith(d));
   const doubles = [...problems.entries()].filter(([k, c]) => c === "double" && inThisWeek(k)).length;
@@ -355,7 +357,7 @@ export function Schedule() {
         lead={
           editable
             ? working.length > 0
-              ? `Wykorzystanie aut ${pct(share(filled, capacity))}: dniówki ${pct(share(fleetDay, working.length * 7))}, nocki ${pct(share(fleetNight, working.length * 7))}. ${capacity - filled > 0 ? `Wolnych zmian: ${capacity - filled}.` : "Wszystkie zmiany obsadzone."}`
+              ? `Obłożenie aut ${pct(share(filled, capacity))}, średnio ${num1(perCar)} h na auto: dniówki ${pct(share(fleetDay, working.length * 7))}, nocki ${pct(share(fleetNight, working.length * 7))}. ${capacity - filled > 0 ? `Wolnych zmian: ${capacity - filled}.` : "Wszystkie zmiany obsadzone."}`
               : "Żadne auto nie ma statusu „Jeździ”. Zmień go we Flocie albo wpisz kierowców, a wykorzystanie się policzy."
             : mine.length > 0
               ? `Masz w tym tygodniu ${mine.length} ${plural(mine.length, "zmianę", "zmiany", "zmian")}. Twoje pola są podświetlone.`
@@ -480,7 +482,7 @@ export function Schedule() {
                               <div className="flex flex-col items-start gap-1.5">
                                 <Plate>{v.plate}</Plate>
                                 <span className="text-[0.6875rem] leading-tight text-ink-3">{carMeta(v)}</span>
-                                <span className="flex w-full items-center gap-2" title={`Obsadzone ${u.day + u.night} z 14 zmian`}>
+                                <span className="flex w-full items-center gap-2" title={`Obsadzone ${u.day + u.night} z 14 zmian, ${num1((u.day + u.night) * shiftHours)} h w tygodniu`}>
                                   <MiniBar ratio={ratio} />
                                   <span className="num text-[0.75rem] font-semibold text-ink">{pct(ratio)}</span>
                                 </span>

@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { Check, Receipt } from "@phosphor-icons/react";
+import { Check, Info, Receipt, Warning } from "@phosphor-icons/react";
 import { defaultRates, fuelNet, settle } from "../domain/engine";
 import { num1, pct, plural, zl, zlExact } from "../domain/format";
 import type { Driver, Entry, Vehicle } from "../domain/types";
 import { driverWeeks } from "../domain/schedule";
+import { checkEntry, driverPlan } from "../domain/occupancy";
+import type { Check as EntryCheck, DriverPlan } from "../domain/occupancy";
 import { lastFullWeek, weekNumber } from "../domain/week";
 import { useSession } from "../data/session";
 import { MySettlements } from "./MySettlements";
@@ -39,6 +41,10 @@ interface Line {
   entry: Entry | undefined;
   /** Liczba zmian w grafiku w tym tygodniu. */
   shifts: number;
+  /** Zmiany i godziny kierowcy z grafiku. */
+  plan: DriverPlan;
+  /** Co w rozliczeniu nie zgadza się z grafikiem albo samo ze sobą. */
+  checks: EntryCheck[];
 }
 
 export function Settlements() {
@@ -62,6 +68,8 @@ function FleetSettlements() {
   const [draft, setDraft] = useState<Entry | null>(null);
   const shown = useRetained(draft);
 
+  const plateOf = (id: string) => vehicles.find((v) => v.id === id)?.plate ?? "usunięte auto";
+
   /* Zmiany z grafiku w tym tygodniu: kto jeździł i na czym najczęściej. */
   const worked = useMemo(() => driverWeeks(schedule, week), [schedule, week]);
   const [extra, setExtra] = useState<string[]>([]);
@@ -75,7 +83,9 @@ function FleetSettlements() {
         const entry = inWeek.find((e) => e.driverId === driver.id);
         const main = worked.get(driver.id)?.cars[0]?.vehicleId;
         const vehicle = vehicles.find((v) => v.id === (entry?.vehicleId ?? main));
-        return { driver, vehicle, entry, shifts: worked.get(driver.id)?.total ?? 0 };
+        const plan = driverPlan(schedule, week, driver.id, params.lpgShiftHours);
+        const checks = entry ? checkEntry(entry, plan, vehicles, params, plateOf) : [];
+        return { driver, vehicle, entry, shifts: plan.shifts, plan, checks };
       })
       .filter((l) => l.entry || l.shifts > 0 || extra.includes(`${week}:${l.driver.id}`))
       .sort(
@@ -83,7 +93,7 @@ function FleetSettlements() {
           (a.vehicle?.plate ?? "").localeCompare(b.vehicle?.plate ?? "") ||
           a.driver.name.localeCompare(b.driver.name, "pl"),
       );
-  }, [drivers, vehicles, entries, week]);
+  }, [drivers, vehicles, entries, week, schedule, params, worked, extra]);
 
   const totals = useMemo(() => {
     let toPay = 0;
@@ -107,9 +117,12 @@ function FleetSettlements() {
   }, [lines, params]);
 
   const missing = lines.filter((l) => !l.entry).length;
+  const doubtful = lines.filter((l) => l.checks.some((c) => c.level === "warn")).length;
   const shownDriver = shown ? drivers.find((d) => d.id === shown.driverId) : undefined;
   const shownVehicle = shown ? vehicles.find((v) => v.id === shown.vehicleId) : undefined;
   const preview = shown ? settle(shown, params) : null;
+  const shownPlan = shown ? driverPlan(schedule, shown.week, shown.driverId, params.lpgShiftHours) : null;
+  const shownChecks = shown && shownPlan ? checkEntry(shown, shownPlan, vehicles, params, plateOf) : [];
   const isNew = shown ? !entries.some((e) => e.id === shown.id) : false;
   const patch = (p: Partial<Entry>) => setDraft((d) => (d ? { ...d, ...p } : d));
 
@@ -212,6 +225,9 @@ function FleetSettlements() {
                   {missing} {plural(missing, "kierowca", "kierowców", "kierowców")} bez danych
                 </span>
               ) : null}
+              {doubtful > 0 ? (
+                <span className="hidden text-amber sm:inline">{doubtful} do sprawdzenia</span>
+              ) : null}
               {totals.unpaid.length > 0 ? (
                 <Button
                   size="sm"
@@ -287,11 +303,22 @@ function FleetSettlements() {
                       {rental && !s?.ownerDrive ? <Badge>Wynajem</Badge> : null}
                       {(l.entry ? l.entry.owner : l.driver.owner) ? <Badge tone="green">Właściciel</Badge> : null}
                       {l.shifts > 0 ? (
-                        <span className="num text-[0.75rem] text-ink-3">
-                          {l.shifts} {plural(l.shifts, "zmiana", "zmiany", "zmian")}
+                        <span
+                          className="num text-[0.75rem] text-ink-3"
+                          title={`W grafiku: ${l.plan.day} ${plural(l.plan.day, "dniówka", "dniówki", "dniówek")}, ${l.plan.night} ${plural(l.plan.night, "nocka", "nocki", "nocek")}`}
+                        >
+                          {l.shifts} {plural(l.shifts, "zmiana", "zmiany", "zmian")} · {num1(l.plan.hours)} h
                         </span>
                       ) : null}
                       {s?.reached ? <Badge tone="green">Próg kursów</Badge> : null}
+                      {l.checks.some((c) => c.level === "warn") ? (
+                        <span title={l.checks.filter((c) => c.level === "warn").map((c) => c.text).join("\n")}>
+                          <Badge tone="amber">
+                            <Warning size={12} weight="fill" className="mr-1" />
+                            Sprawdź
+                          </Badge>
+                        </span>
+                      ) : null}
                     </button>
 
                     {l.entry && s ? (
@@ -386,7 +413,14 @@ function FleetSettlements() {
                   const d = drivers.find((x) => x.id === e.target.value);
                   if (!d) return;
                   setExtra((x) => [...x, `${week}:${d.id}`]);
-                  open({ driver: d, vehicle: undefined, entry: undefined, shifts: 0 });
+                  open({
+                    driver: d,
+                    vehicle: undefined,
+                    entry: undefined,
+                    shifts: 0,
+                    plan: driverPlan(schedule, week, d.id, params.lpgShiftHours),
+                    checks: [],
+                  });
                 }}
                 className="h-9"
               >
@@ -443,14 +477,7 @@ function FleetSettlements() {
 
             <Field
               label="Auto w tym tygodniu"
-              hint={
-                shownDriver && worked.get(shownDriver.id)
-                  ? `Z grafiku: ${worked
-                      .get(shownDriver.id)!
-                      .cars.map((c) => `${vehicles.find((v) => v.id === c.vehicleId)?.plate ?? "?"} (${c.count})`)
-                      .join(", ")}. Sposób rozliczenia wynika z auta.`
-                  : "Sposób rozliczenia (procent albo wynajem) wynika z auta."
-              }
+              hint="Sposób rozliczenia (procent albo wynajem) wynika z auta."
             >
               <Select
                 value={shown.vehicleId ?? ""}
@@ -468,11 +495,28 @@ function FleetSettlements() {
               </Select>
             </Field>
 
+            {shownPlan ? <PlanBox plan={shownPlan} plateOf={plateOf} /> : null}
+
             <Field label="Utarg netto z aplikacji" hint="Po prowizji aplikacji, bez napiwków.">
               <NumberInput value={shown.revenue} onChange={(revenue) => patch({ revenue })} suffix="zł" autoFocus />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Godziny online">
+              <Field
+                label="Godziny online"
+                hint={
+                  shownPlan && shownPlan.hours > 0 && shown.hours === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => patch({ hours: shownPlan.hours })}
+                      className="font-medium text-green-ink hover:underline"
+                    >
+                      Wpisz {num1(shownPlan.hours)} h z grafiku
+                    </button>
+                  ) : shownPlan && shownPlan.hours > 0 ? (
+                    `${pct(shown.hours / shownPlan.hours)} czasu zmian`
+                  ) : undefined
+                }
+              >
                 <NumberInput value={shown.hours} onChange={(hours) => patch({ hours })} suffix="h" />
               </Field>
               <Field label="Liczba kursów" hint={`Próg: ${params.tripThreshold}`}>
@@ -541,6 +585,41 @@ function FleetSettlements() {
                   <NumberInput value={shown.deduction} onChange={(deduction) => patch({ deduction })} suffix="zł" />
                 </Field>
               </div>
+            ) : null}
+
+            {shownChecks.length > 0 ? (
+              <ul className="flex flex-col gap-2" aria-live="polite">
+                {shownChecks.map((c) => (
+                  <li
+                    key={c.kind}
+                    className={cn(
+                      "flex gap-2 rounded-control px-3 py-2.5 text-[0.8125rem] leading-snug",
+                      c.level === "warn" ? "bg-amber-soft text-amber" : "bg-sunken text-ink-2",
+                    )}
+                  >
+                    {c.level === "warn" ? (
+                      <Warning size={16} weight="fill" className="mt-px shrink-0" />
+                    ) : (
+                      <Info size={16} className="mt-px shrink-0 text-ink-3" />
+                    )}
+                    <span className="min-w-0">
+                      {c.text}
+                      {c.kind === "other-car" && c.vehicleId ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const car = vehicles.find((v) => v.id === c.vehicleId);
+                            if (car) patch({ vehicleId: car.id, mode: car.mode });
+                          }}
+                          className="ml-1.5 font-medium text-green-ink hover:underline"
+                        >
+                          Ustaw to auto
+                        </button>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             ) : null}
 
             <div className="rounded-control bg-sunken px-4 py-3" aria-live="polite">
@@ -624,5 +703,30 @@ function FleetSettlements() {
         ) : null}
       </Sheet>
     </>
+  );
+}
+
+/* Co kierowca ma w tym tygodniu w grafiku: punkt odniesienia dla godzin online. */
+function PlanBox({ plan, plateOf }: { plan: DriverPlan; plateOf: (id: string) => string }) {
+  if (plan.shifts === 0)
+    return (
+      <p className="rounded-control border border-dashed border-line-strong px-3 py-2.5 text-[0.8125rem] text-ink-3">
+        Brak zmian w grafiku w tym tygodniu. Obłożenie aut liczy się z grafiku, więc warto go uzupełnić.
+      </p>
+    );
+  return (
+    <div className="rounded-control border border-line px-3 py-2.5 text-[0.8125rem]">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="font-medium text-ink">
+          W grafiku: {plan.shifts} {plural(plan.shifts, "zmiana", "zmiany", "zmian")}
+        </span>
+        <span className="num text-ink-2">{num1(plan.hours)} h</span>
+      </div>
+      <p className="mt-1 text-[0.75rem] text-ink-3">
+        {plan.day} {plural(plan.day, "dniówka", "dniówki", "dniówek")}, {plan.night}{" "}
+        {plural(plan.night, "nocka", "nocki", "nocek")} ·{" "}
+        {plan.cars.map((c) => `${plateOf(c.vehicleId)} ×${c.count}`).join(", ")}
+      </p>
+    </div>
   );
 }

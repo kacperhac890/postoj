@@ -104,8 +104,10 @@ export interface Params {
   minWageTopUp: boolean;
   employerZus: number;
 
-  /* Paliwo aut prowizyjnych: koszt LPG brutto na zmianę o danej długości. */
+  /* Paliwo aut prowizyjnych: koszt LPG brutto na jedną zmianę. */
   lpgPerShiftGross: number;
+  /** Długość zmiany w grafiku w godzinach. Z niej liczymy obłożenie aut
+      (zmiany razy długość) i szacunek paliwa (godziny online na zmiany). */
   lpgShiftHours: number;
 
   /* Koszty stałe spółki za miesiąc. */
@@ -115,6 +117,6 @@ export interface Params {
   vatStd: number;
   cit: number;
   weeksPerMonth: number;
-  /** Docelowa liczba godzin pracy auta w tygodniu, do liczenia wykorzystania. */
+  /** Docelowa liczba godzin w grafiku na auto w tygodniu, do liczenia obłożenia. */
   targetHoursPerCar: number;
 }

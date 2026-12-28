@@ -199,7 +199,6 @@ export interface WeekResult {
   hours: number;
   trips: number;
   avgRate: number;
-  utilization: number;
   count: number;
 }
 
@@ -228,8 +227,6 @@ export function weekResult(entries: Entry[], vehicles: Vehicle[], p: Params): We
   const fixedCars =
     vehicles.reduce((sum, v) => sum + vehicleMonthlyNet(v, p), 0) / p.weeksPerMonth;
   const overhead = (p.admin + p.boardGross) / p.weeksPerMonth;
-  const working = vehicles.filter((v) => v.status === "active").length;
-  const capacity = working * p.targetHoursPerCar;
 
   return {
     appRevenue,
@@ -242,7 +239,6 @@ export function weekResult(entries: Entry[], vehicles: Vehicle[], p: Params): We
     hours,
     trips,
     avgRate: hours > 0 ? appRevenue / hours : 0,
-    utilization: capacity > 0 ? hours / capacity : 0,
     count: entries.length,
   };
 }
