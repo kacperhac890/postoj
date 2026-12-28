@@ -1,3 +1,4 @@
+import { validRate } from "./engine";
 import type { Driver, Entry } from "./types";
 
 /* Dane zapisane przez starszą wersję aplikacji (w przeglądarce albo w pliku
@@ -14,10 +15,12 @@ export const normDriver = (d: Driver): Driver => ({
   shift: d.shift ?? "flex",
   active: d.active !== false,
   owner: d.owner === true,
+  rate: validRate(d.rate),
 });
 
 export const normEntry = (e: Entry): Entry => ({
   ...e,
   owner: e.owner === true,
+  rate: validRate(e.rate),
   fuelGross: typeof e.fuelGross === "number" && Number.isFinite(e.fuelGross) ? e.fuelGross : null,
 });

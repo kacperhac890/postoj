@@ -2,7 +2,8 @@ import { useCallback, useMemo } from "react";
 import { ProfitCurve } from "../charts/charts";
 import { breakEvenRate, model, planScenario, scenarioFromFleet } from "../domain/engine";
 import type { Scenario } from "../domain/engine";
-import { num1, pct, zl } from "../domain/format";
+import { num1, pct, plural, zl } from "../domain/format";
+import type { Params } from "../domain/types";
 import { useFleet } from "../store/useFleet";
 import { Button, Field, NumberInput, PageHeader, Panel, Row, Toggle, cn } from "../ui/kit";
 
@@ -52,6 +53,7 @@ export function Calculator() {
   const vehicles = useFleet((s) => s.vehicles);
   const setScenario = useFleet((s) => s.setScenario);
   const setParams = useFleet((s) => s.setParams);
+  const ownRates = useFleet((s) => s.drivers.filter((d) => d.active && !d.owner && d.rate !== null).length);
 
   const set = (p: Partial<Scenario>) => setScenario(p);
 
@@ -95,7 +97,7 @@ export function Calculator() {
         <span className="text-[0.8125rem] text-ink-2">Zysk netto miesięcznie</span>
         <span
           className={cn(
-            "num text-[1.125rem] font-semibold tracking-[-0.01em]",
+            "figure text-[1.25rem] font-[620]",
             result.netProfit < 0 ? "text-red" : "text-green-ink",
           )}
         >
@@ -161,11 +163,42 @@ export function Calculator() {
             </div>
           </Panel>
 
+          <Panel title="Procent dla kierowców" aside="wspólny z ustawieniami">
+            <div className="flex flex-col gap-5">
+              {(
+                [
+                  ["studentBase", "Student"],
+                  ["studentHigh", `Student po progu ${params.tripThreshold} kursów`],
+                  ["regularBase", "Pozostali"],
+                  ["regularHigh", `Pozostali po progu ${params.tripThreshold} kursów`],
+                ] as [keyof Params, string][]
+              ).map(([key, label]) => (
+                <Dial
+                  key={key}
+                  label={label}
+                  value={params[key] as number}
+                  onChange={(v) => setParams({ [key]: Math.min(1, Math.max(0, v)) } as Partial<Params>)}
+                  min={0.2}
+                  max={0.8}
+                  step={0.01}
+                  suffix="%"
+                  percent
+                />
+              ))}
+              <p className="text-[0.75rem] leading-snug text-ink-3">
+                Te same stawki co w ustawieniach: zmiana działa też na rozliczenia kierowców bez własnego procentu.
+                {ownRates > 0
+                  ? ` Wyjątek: ${ownRates} ${plural(ownRates, "kierowca", "kierowców", "kierowców")} z własnym procentem w karcie, ich rozliczenia liczą się według niego.`
+                  : ""}
+              </p>
+            </div>
+          </Panel>
+
           <Panel title="Kierowcy">
             <div className="flex flex-col gap-5">
               <Dial
                 label="Godziny aut na procent jeżdżone przez studentów"
-                hint={`Student: ${pct(params.studentBase)} lub ${pct(params.studentHigh)}, bez ZUS. Pozostali: ${pct(params.regularBase)} lub ${pct(params.regularHigh)} i ZUS pracodawcy.`}
+                hint="Student nie ma ZUS po stronie spółki. Pozostali tak."
                 value={scenario.studentShare}
                 onChange={(v) => set({ studentShare: Math.min(1, Math.max(0, v)) })}
                 min={0}
@@ -227,7 +260,7 @@ export function Calculator() {
                 <div className="text-[0.8125rem] text-ink-2">Zysk netto spółki, miesięcznie po CIT</div>
                 <div
                   className={cn(
-                    "num mt-1 text-[2.25rem] leading-none font-semibold tracking-[-0.025em]",
+                    "figure mt-2 text-[2.75rem] leading-none font-[620]",
                     result.netProfit < 0 ? "text-red" : "text-green-ink",
                   )}
                 >

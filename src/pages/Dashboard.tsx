@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
+  CaretDown,
   CalendarBlank,
   CalendarCheck,
   Moon,
@@ -21,7 +22,8 @@ import type { Icon } from "@phosphor-icons/react";
 import { RateTrack, WeekBars } from "../charts/charts";
 import { breakEvenRate, scenarioFromFleet, settle, weekResult } from "../domain/engine";
 import { daysUntil, num1, pct, plural, toIso, zl } from "../domain/format";
-import { PREP_STEPS } from "../domain/labels";
+import { PREP_STEPS, STATUS_LABEL } from "../domain/labels";
+import type { Entry } from "../domain/types";
 import { DUTIES, DUTY_LABEL, addDays, dayLabel, driverWeeks, inWeek as inWeekSchedule, keyOf, slotKey } from "../domain/schedule";
 import { currentWeek, lastFullWeek, shiftWeek, weekNumber, weekRange } from "../domain/week";
 import { useFleet } from "../store/useFleet";
@@ -223,7 +225,7 @@ function FleetDashboard() {
               <div className="flex flex-wrap gap-2">
                 <Link
                   to="/flota"
-                  className="press inline-flex h-10 items-center rounded-control bg-green px-4 text-[0.9375rem] font-medium text-white hover:bg-green-hover"
+                  className="press inline-flex h-10 items-center rounded-control bg-green px-4 text-[0.9375rem] font-medium text-on-green hover:bg-green-hover"
                 >
                   Dodaj auto
                 </Link>
@@ -272,7 +274,6 @@ function FleetDashboard() {
     { label: "Auta", hint: "leasing, ubezpieczenie, serwis", value: -r.fixedCars, kind: "out" },
     { label: "Spółka", hint: "zarząd, księgowość", value: -r.overhead, kind: "out" },
   ] as const;
-  const scale = Math.max(r.income, r.driverCost, r.fixedCars, r.overhead, 1);
   const working = vehicles.filter((v) => v.status === "active").length;
   const hoursPerCar = working > 0 ? r.hours / working : 0;
   const above = breakEven !== null && r.avgRate >= breakEven;
@@ -291,55 +292,19 @@ function FleetDashboard() {
         <WeekSwitcher week={week} onChange={setWeek} />
       </PageHeader>
 
-      {/* Na telefonie jedna kolumna w kolejności ważności: wynik, sprawy,
-          wskaźniki, trend. Na komputerze dwie kolumny. */}
+      <WeekLedger
+        week={week}
+        result={r.result}
+        income={r.income}
+        rows={ledger.slice(1).map((l) => ({ label: l.label, hint: l.hint, value: -l.value }))}
+        rate={r.avgRate}
+        breakEven={breakEven}
+        weeksPerMonth={params.weeksPerMonth}
+      />
+
+      {/* Na telefonie jedna kolumna w kolejności ważności: wynik (pasmo wyżej),
+          sprawy, wskaźniki, trend. Na komputerze dwie kolumny. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
-        <div className="contents lg:flex lg:flex-col lg:gap-4">
-          {/* Rachunek tygodnia: skąd bierze się wynik */}
-          <Panel title="Rachunek tygodnia" aside="kwoty netto" className="order-1 lg:order-none">
-            <div className="flex flex-col">
-              {ledger.map((row, i) => (
-                <div
-                  key={row.label}
-                  className="grid grid-cols-[1fr_auto] items-baseline gap-x-4 border-b border-line py-2.5 first:pt-0"
-                >
-                  <div className="min-w-0">
-                    <span className="text-[0.9375rem] font-medium text-ink">{row.label}</span>
-                    <span className="ml-2 hidden text-[0.75rem] text-ink-3 sm:inline">{row.hint}</span>
-                  </div>
-                  <span className="num text-[0.9375rem] font-medium text-ink">
-                    <Tween value={row.value} format={zl} />
-                  </span>
-                  <div className="col-span-2 mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunken">
-                    <div
-                      className={cn("bar-grow h-full w-full rounded-full", row.kind === "in" ? "bg-green" : "bg-ink-3")}
-                      style={{ transform: `scaleX(${Math.min(1, Math.abs(row.value) / scale)})`, "--i": i } as CSSProperties}
-                    />
-                  </div>
-                </div>
-              ))}
-              <div className="flex items-baseline justify-between gap-4 pt-4">
-                <span className="text-[1rem] font-semibold text-ink">Wynik tygodnia</span>
-                <span
-                  className={cn(
-                    "num text-[1.875rem] leading-none font-semibold tracking-[-0.02em] transition-colors duration-300",
-                    r.result < 0 ? "text-red" : "text-green-ink",
-                  )}
-                >
-                  <Tween value={r.result} format={zl} ms={560} />
-                </span>
-              </div>
-              <p className="mt-2 text-[0.75rem] text-ink-3">
-                Przed CIT. Koszty miesięczne podzielone przez {num1(params.weeksPerMonth)} tygodnia.
-              </p>
-            </div>
-          </Panel>
-
-          <Panel title="Ostatnie osiem tygodni" aside="wynik przed CIT" className="order-5 lg:order-none">
-            <WeekBars items={trend} selected={week} onSelect={setWeek} />
-          </Panel>
-        </div>
-
         <div className="contents lg:flex lg:flex-col lg:gap-4">
           <Panel
             title="Do załatwienia"
@@ -369,7 +334,7 @@ function FleetDashboard() {
                   >
                     <Link
                       to={t.to}
-                      className="group flex items-center gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-bg md:px-5"
+                      className="group flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-sunken md:px-5"
                     >
                       <span
                         className={cn(
@@ -405,9 +370,12 @@ function FleetDashboard() {
             )}
           </Panel>
 
+        </div>
+
+        <div className="contents lg:flex lg:flex-col lg:gap-4">
           <Panel title="Stawka na godzinę" aside="netto, po prowizji" className="order-3 lg:order-none">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="num text-[1.75rem] leading-none font-semibold tracking-[-0.02em] text-ink">
+              <span className="figure text-[2rem] leading-none font-[620] text-ink">
                 {r.avgRate > 0 ? <Tween value={r.avgRate} format={(v) => `${num1(v)} zł`} /> : "brak"}
               </span>
               {r.avgRate > 0 && breakEven !== null ? (
@@ -429,7 +397,7 @@ function FleetDashboard() {
             className="order-4 lg:order-none"
           >
             <div className="flex items-baseline justify-between gap-3">
-              <span className="num text-[1.75rem] leading-none font-semibold tracking-[-0.02em] text-ink">
+              <span className="figure text-[2rem] leading-none font-[620] text-ink">
                 <Tween value={hoursPerCar} format={(v) => `${num1(v)} h`} />
               </span>
               <span className="num text-[0.8125rem] text-ink-2">{pct(r.utilization)} wykorzystania</span>
@@ -447,6 +415,11 @@ function FleetDashboard() {
             <p className="mt-2.5 text-[0.75rem] text-ink-3">
               Liczone dla {working} {plural(working, "auta, które jeździ", "aut, które jeżdżą", "aut, które jeżdżą")}.
             </p>
+            <CarHours week={week} entries={inWeek} target={params.targetHoursPerCar} />
+          </Panel>
+
+          <Panel title="Ostatnie osiem tygodni" aside="wynik przed CIT" className="order-5 lg:order-none">
+            <WeekBars items={trend} selected={week} onSelect={setWeek} />
           </Panel>
         </div>
       </div>
@@ -534,7 +507,7 @@ function DriverHome() {
               <div className="text-[0.8125rem] text-ink-3">
                 Tydzień {weekNumber(last.week)}, {weekRange(last.week)}
               </div>
-              <div className="num text-[1.875rem] leading-none font-semibold tracking-[-0.02em] text-ink">
+              <div className="figure text-[2.25rem] leading-none font-[620] text-ink">
                 {s.ownerDrive ? "—" : <Tween value={last.mode === "rental" ? s.dueFromDriver : s.payout} format={zl} />}
               </div>
               <div className="text-[0.8125rem] text-ink-2">
@@ -552,5 +525,305 @@ function DriverHome() {
         </Panel>
       </div>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------
+   Wynik tygodnia: ciemne pasmo na górze pulpitu. Jeden pasek pokazuje,
+   gdzie idzie przychód: kierowcy, paliwo, auta, spółka, a reszta to wynik.
+   Przy stracie koszty wychodzą poza przychód, a nadwyżka jest czerwona.
+   ------------------------------------------------------------------ */
+
+const SEGMENT_TONES = [
+  "bg-on-deep/60",
+  "bg-on-deep/42",
+  "bg-on-deep/28",
+  "bg-on-deep/17",
+];
+
+function WeekLedger({
+  week,
+  result,
+  income,
+  rows,
+  rate,
+  breakEven,
+  weeksPerMonth,
+}: {
+  week: string;
+  result: number;
+  income: number;
+  rows: Array<{ label: string; hint: string; value: number }>;
+  rate: number;
+  breakEven: number | null;
+  weeksPerMonth: number;
+}) {
+  const costs = rows.reduce((sum, r) => sum + r.value, 0);
+  const total = Math.max(income, costs, 1);
+  const loss = result < 0;
+  const share = (v: number) => `${(Math.max(0, v) / total) * 100}%`;
+  const margin = income > 0 ? result / income : 0;
+
+  const verdict =
+    income <= 0
+      ? "Bez przychodu w tym tygodniu. Koszty stałe aut i spółki liczą się mimo to."
+      : loss
+        ? `Tydzień na minusie. Koszty przewyższyły przychód o ${zl(-result)}.`
+        : `Na czysto zostaje ${pct(margin)} przychodu${
+            rate > 0 && breakEven !== null
+              ? `, przy stawce ${num1(rate)} zł/h ${rate >= breakEven ? `o ${num1(rate - breakEven)} zł nad progiem` : `o ${num1(breakEven - rate)} zł pod progiem`} rentowności`
+              : ""
+          }.`;
+
+  return (
+    <section
+      aria-label={`Wynik tygodnia ${weekNumber(week)}`}
+      className="relative mb-4 overflow-hidden rounded-panel bg-green-deep text-on-deep shadow-pop md:mb-5 dark:ring-1 dark:ring-line"
+    >
+      {/* Faktura: delikatna siatka pól postoju, jak w znaku aplikacji. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(to_right,var(--color-on-deep)_1px,transparent_1px),linear-gradient(to_bottom,var(--color-on-deep)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:linear-gradient(105deg,black,transparent_62%)]"
+      />
+      <div className="relative grid gap-6 p-5 md:p-7 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-10">
+        <div className="flex min-w-0 flex-col justify-between gap-5">
+          <div>
+            <div className="flex items-center gap-2 text-[0.8125rem] font-medium text-on-deep-2">
+              <span className={cn("h-2 w-2 rounded-full", loss ? "bg-[oklch(0.72_0.16_25)]" : "bg-signal")} />
+              Wynik tygodnia {weekNumber(week)}, przed CIT
+            </div>
+            <div
+              className={cn(
+                "figure mt-3 text-[2.75rem] leading-[0.95] font-[620] sm:text-[3.5rem] lg:text-[4rem]",
+                loss ? "text-[oklch(0.78_0.14_25)]" : "text-signal",
+              )}
+            >
+              <Tween value={result} format={zl} ms={640} />
+            </div>
+          </div>
+          <p className="max-w-[46ch] text-[0.9375rem] leading-relaxed text-pretty text-on-deep-2">{verdict}</p>
+        </div>
+
+        <div className="flex min-w-0 flex-col justify-end gap-4">
+          <div className="flex items-baseline justify-between gap-3 text-[0.8125rem]">
+            <span className="text-on-deep-2">Przychód spółki netto</span>
+            <span className="num text-[1rem] font-semibold text-on-deep">
+              <Tween value={income} format={zl} />
+            </span>
+          </div>
+
+          {/* Pasek przepływu: koszty po kolei, potem wynik. */}
+          <div className="relative">
+            <div className="flex h-4 gap-[2px] overflow-hidden rounded-[5px] bg-on-deep/8" role="img" aria-label="Podział przychodu na koszty i wynik">
+              {rows.map((r, i) => (
+                <div
+                  key={r.label}
+                  className={cn("h-full shrink-0 transition-[width] duration-500 ease-[var(--ease-out)]", SEGMENT_TONES[i])}
+                  style={{ width: share(r.value) }}
+                  title={`${r.label}: ${zl(r.value)}`}
+                />
+              ))}
+              {!loss ? (
+                <div
+                  className="h-full shrink-0 bg-signal transition-[width] duration-500 ease-[var(--ease-out)]"
+                  style={{ width: share(result) }}
+                  title={`Wynik: ${zl(result)}`}
+                />
+              ) : null}
+            </div>
+            {loss && income > 0 ? (
+              <>
+                {/* Za tą kreską koszty nie mają już pokrycia w przychodzie. */}
+                <div
+                  aria-hidden="true"
+                  className="absolute -top-1 -bottom-1 w-[2px] rounded-full bg-[oklch(0.78_0.14_25)]"
+                  style={{ left: share(income) }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-y-0 right-0 rounded-r-[5px] bg-[repeating-linear-gradient(135deg,oklch(0.7_0.16_25/0.55)_0_4px,transparent_4px_8px)]"
+                  style={{ left: share(income) }}
+                />
+              </>
+            ) : null}
+          </div>
+
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-4">
+            {rows.map((r, i) => (
+              <div key={r.label} className="min-w-0">
+                <dt className="flex items-center gap-1.5 text-[0.75rem] text-on-deep-2" title={r.hint}>
+                  <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-[2px]", SEGMENT_TONES[i])} />
+                  {r.label}
+                </dt>
+                <dd className="num mt-0.5 text-[0.9375rem] font-medium text-on-deep">
+                  <Tween value={-r.value} format={zl} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-[0.6875rem] text-on-deep-2/80">
+            Kwoty netto. Koszty miesięczne aut i spółki podzielone przez {num1(weeksPerMonth)} tygodnia.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------
+   Godziny poszczególnych aut: rozwijana lista w panelu „Godziny na auto”.
+   Godziny online z rozliczeń tego tygodnia na tle celu, obok obsada
+   z grafiku (ile z 14 zmian ma kierowcę). Klik w auto otwiera jego kartę.
+   ------------------------------------------------------------------ */
+
+const OPEN_KEY = "postoj-dash-car-hours";
+const SHIFTS_PER_WEEK = 14;
+
+function CarHours({ week, entries, target }: { week: string; entries: Entry[]; target: number }) {
+  const vehicles = useFleet((s) => s.vehicles);
+  const schedule = useFleet((s) => s.schedule);
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(OPEN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () =>
+    setOpen((v) => {
+      try {
+        localStorage.setItem(OPEN_KEY, v ? "0" : "1");
+      } catch {
+        /* bez pamięci przeglądarki stan trwa do odświeżenia */
+      }
+      return !v;
+    });
+
+  const rows = useMemo(() => {
+    const hours = new Map<string, number>();
+    const drivers = new Map<string, Set<string>>();
+    for (const e of entries) {
+      if (!e.vehicleId) continue;
+      hours.set(e.vehicleId, (hours.get(e.vehicleId) ?? 0) + e.hours);
+    }
+    const shifts = new Map<string, number>();
+    for (const a of inWeekSchedule(schedule, week)) {
+      shifts.set(a.vehicleId, (shifts.get(a.vehicleId) ?? 0) + 1);
+      const set = drivers.get(a.vehicleId) ?? new Set<string>();
+      set.add(a.driverId);
+      drivers.set(a.vehicleId, set);
+    }
+    return vehicles
+      .map((v) => ({
+        v,
+        hours: hours.get(v.id) ?? 0,
+        shifts: shifts.get(v.id) ?? 0,
+        crew: drivers.get(v.id)?.size ?? 0,
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.v.status === "active") - Number(a.v.status === "active") ||
+          a.hours - b.hours ||
+          a.v.plate.localeCompare(b.v.plate, "pl"),
+      );
+  }, [vehicles, schedule, entries, week]);
+
+  if (vehicles.length === 0) return null;
+  const low = rows.filter((r) => r.v.status === "active" && r.hours < target * 0.6).length;
+
+  return (
+    <div className="-mx-4 mt-4 border-t border-line md:-mx-5">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls="car-hours"
+        className="group flex w-full items-center gap-2 px-4 py-3 text-left text-[0.875rem] font-medium text-ink hover:bg-sunken md:px-5"
+      >
+        <span className="flex-1">
+          {open ? "Ukryj auta" : "Pokaż godziny każdego auta"}
+          {low > 0 ? (
+            <span className="ml-2 font-normal text-amber">
+              {low} {plural(low, "auto", "auta", "aut")} poniżej 60% celu
+            </span>
+          ) : null}
+        </span>
+        <CaretDown
+          size={15}
+          className={cn("shrink-0 text-ink-3 transition-transform duration-200 ease-[var(--ease-out)]", open && "rotate-180")}
+        />
+      </button>
+
+      <div
+        id="car-hours"
+        className={cn(
+          "grid transition-[grid-template-rows] duration-300 ease-[var(--ease-out)] motion-reduce:transition-none",
+          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
+        inert={!open}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_4.5rem] items-center gap-x-3 px-4 pb-1 text-[0.6875rem] text-ink-3 md:px-5">
+            <span>Auto</span>
+            <span>Godziny online</span>
+            <span className="text-right">Grafik</span>
+          </div>
+          <ul className="pb-2">
+            {rows.map(({ v, hours, shifts, crew }) => {
+              const share = target > 0 ? hours / target : 0;
+              const active = v.status === "active";
+              const tone = !active ? "bg-ink-3/40" : share < 0.6 ? "bg-amber" : "bg-green";
+              return (
+                <li key={v.id}>
+                  <Link
+                    to={`/flota?id=${v.id}`}
+                    title={`Otwórz kartę ${v.plate}`}
+                    className="grid grid-cols-[5.5rem_minmax(0,1fr)_4.5rem] items-center gap-x-3 px-4 py-2 transition-colors duration-150 hover:bg-sunken md:px-5"
+                  >
+                    <Plate>{v.plate}</Plate>
+                    <div className="min-w-0">
+                      <div className="flex items-baseline justify-between gap-2 text-[0.8125rem]">
+                        <span className={cn("num font-medium", active ? "text-ink" : "text-ink-3")}>
+                          {hours > 0 ? `${num1(hours)} h` : active ? "brak rozliczeń" : STATUS_LABEL[v.status]}
+                        </span>
+                        {active && hours > 0 ? (
+                          <span className={cn("num text-[0.75rem]", share < 0.6 ? "text-amber" : "text-ink-3")}>
+                            {pct(share)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div
+                        className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-sunken"
+                        role="img"
+                        aria-label={`${v.plate}: ${num1(hours)} z ${target} godzin`}
+                      >
+                        <div
+                          className={cn("h-full rounded-full transition-[width] duration-500 ease-[var(--ease-out)]", tone)}
+                          style={{ width: `${Math.min(100, share * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                    <span
+                      className={cn("num text-right text-[0.75rem] whitespace-nowrap", shifts < SHIFTS_PER_WEEK && active ? "text-ink-2" : "text-ink-3")}
+                      title={`${shifts} z ${SHIFTS_PER_WEEK} zmian obsadzonych, ${crew} ${plural(crew, "kierowca", "kierowców", "kierowców")}`}
+                    >
+                      {shifts}/{SHIFTS_PER_WEEK} zmian
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex gap-4 border-t border-line px-4 py-2.5 text-[0.8125rem] md:px-5">
+            <Link to="/grafik" className="font-medium text-green-ink hover:underline">
+              Uzupełnij grafik
+            </Link>
+            <Link to="/flota" className="font-medium text-green-ink hover:underline">
+              Cała flota
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

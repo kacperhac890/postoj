@@ -1,44 +1,97 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/archivo/standard.css";
 @import "@fontsource-variable/geist-mono/wght.css";
 
+/* Motyw ciemny: klasa na <html> albo ustawienie systemu (bez wyboru w aplikacji). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 /* ------------------------------------------------------------------
-   Tokeny. OKLCH, neutralne odcienie podbarwione w stronę zieleni marki.
+   Tokeny. OKLCH, neutralne odcienie lekko podbarwione w stronę zieleni
+   marki. Jasny motyw tu, ciemny niżej: komponenty używają tylko nazw.
    ------------------------------------------------------------------ */
 @theme {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", monospace;
 
-  --color-bg: oklch(0.975 0.005 158);
+  /* Płótno, powierzchnie, linie */
+  --color-bg: oklch(0.967 0.004 165);
   --color-surface: oklch(1 0 0);
-  --color-sunken: oklch(0.957 0.007 158);
-  --color-line: oklch(0.905 0.009 158);
-  --color-line-strong: oklch(0.83 0.012 158);
+  --color-sunken: oklch(0.948 0.005 165);
+  --color-line: oklch(0.905 0.006 165);
+  --color-line-strong: oklch(0.83 0.008 165);
 
-  --color-ink: oklch(0.225 0.022 162);
-  --color-ink-2: oklch(0.41 0.02 162);
-  --color-ink-3: oklch(0.52 0.016 162);
+  /* Tekst */
+  --color-ink: oklch(0.19 0.02 165);
+  --color-ink-2: oklch(0.4 0.018 165);
+  --color-ink-3: oklch(0.49 0.014 165);
 
-  --color-green: oklch(0.5 0.118 156);
-  --color-green-hover: oklch(0.44 0.108 156);
-  --color-green-ink: oklch(0.38 0.092 156);
-  --color-green-soft: oklch(0.948 0.036 156);
-  --color-green-line: oklch(0.86 0.06 156);
-  --color-green-deep: oklch(0.262 0.05 162);
-  --color-green-deep-2: oklch(0.33 0.058 160);
-  --color-on-deep: oklch(0.94 0.02 158);
-  --color-on-deep-2: oklch(0.78 0.03 158);
+  /* Akcja i stan dodatni: butelkowa zieleń */
+  --color-green: oklch(0.42 0.105 158);
+  --color-green-hover: oklch(0.36 0.095 158);
+  --color-on-green: oklch(1 0 0);
+  --color-green-ink: oklch(0.4 0.1 156);
+  --color-green-soft: oklch(0.948 0.04 150);
+  --color-green-line: oklch(0.85 0.075 150);
+
+  /* Sygnał: limonka. Dziś, aktywna pozycja, wynik na ciemnym tle. */
+  --color-signal: oklch(0.9 0.19 128);
+  --color-on-signal: oklch(0.22 0.05 150);
+
+  /* Ciemna zieleń panelu nawigacji i ciemnych pasm */
+  --color-green-deep: oklch(0.2 0.03 165);
+  --color-green-deep-2: oklch(0.27 0.036 165);
+  --color-on-deep: oklch(0.96 0.01 150);
+  --color-on-deep-2: oklch(0.76 0.02 160);
 
   --color-red: oklch(0.53 0.17 27);
   --color-red-soft: oklch(0.958 0.022 27);
-  --color-amber: oklch(0.45 0.095 68);
+  --color-amber: oklch(0.47 0.1 68);
   --color-amber-soft: oklch(0.955 0.045 86);
 
-  --radius-panel: 10px;
-  --radius-control: 8px;
+  --radius-panel: 14px;
+  --radius-control: 9px;
+
+  --shadow-panel: 0 1px 2px oklch(0.2 0.03 165 / 0.05), 0 6px 20px -12px oklch(0.2 0.03 165 / 0.12);
+  --shadow-pop: 0 2px 4px oklch(0.2 0.03 165 / 0.06), 0 18px 48px -16px oklch(0.2 0.03 165 / 0.3);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Ciemny motyw: wieczór i noc. Głębia z jasności powierzchni, nie z cieni. */
+@layer base {
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --color-bg: oklch(0.165 0.01 165);
+    --color-surface: oklch(0.205 0.012 165);
+    --color-sunken: oklch(0.145 0.009 165);
+    --color-line: oklch(0.275 0.012 165);
+    --color-line-strong: oklch(0.36 0.014 165);
+
+    --color-ink: oklch(0.955 0.006 160);
+    --color-ink-2: oklch(0.8 0.012 160);
+    --color-ink-3: oklch(0.67 0.012 160);
+
+    --color-green: oklch(0.88 0.18 132);
+    --color-green-hover: oklch(0.93 0.17 130);
+    --color-on-green: oklch(0.2 0.045 150);
+    --color-green-ink: oklch(0.84 0.15 140);
+    --color-green-soft: oklch(0.29 0.055 150);
+    --color-green-line: oklch(0.42 0.08 145);
+
+    --color-green-deep: oklch(0.13 0.011 165);
+    --color-green-deep-2: oklch(0.21 0.016 165);
+    --color-on-deep: oklch(0.955 0.008 150);
+    --color-on-deep-2: oklch(0.72 0.016 160);
+
+    --color-red: oklch(0.73 0.16 25);
+    --color-red-soft: oklch(0.255 0.045 25);
+    --color-amber: oklch(0.83 0.13 80);
+    --color-amber-soft: oklch(0.29 0.05 78);
+
+    --shadow-panel: inset 0 1px 0 oklch(1 0 0 / 0.035);
+    --shadow-pop: 0 24px 64px -16px oklch(0 0 0 / 0.6);
+  }
 }
 
 :root {
@@ -69,6 +122,24 @@ h3 {
 /* Liczby w kolumnach muszą stać równo. */
 .num {
   font-variant-numeric: tabular-nums;
+}
+
+/* Nagłówki ekranów i duże kwoty: szerszy krój Archivo. Szerokość niesie
+   charakter, waga zostaje umiarkowana, żeby nie krzyczeć. */
+.display {
+  font-stretch: 118%;
+  font-weight: 640;
+  letter-spacing: -0.024em;
+}
+.figure {
+  font-stretch: 112%;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+::selection {
+  background: var(--color-signal);
+  color: var(--color-on-signal);
 }
 
 :focus-visible {
@@ -357,4 +428,38 @@ dialog.sheet:not([open])::backdrop {
 }
 .slots[data-pin] .slot {
   opacity: 0.32;
+}
+
+/* Wyszukiwarka: krótko i od góry, bo otwiera się wiele razy dziennie.
+   Pole wpisywania jest zawsze aktywne, więc obwódka fokusu tylko by zasłaniała. */
+.palette input:focus-visible {
+  outline: none;
+}
+.palette::backdrop {
+  background: oklch(0.15 0.02 165 / 0.45);
+}
+[data-theme="dark"] .palette::backdrop {
+  background: oklch(0 0 0 / 0.6);
+}
+.palette[open] .palette-panel {
+  animation: palette-in 160ms var(--ease-out);
+}
+.palette[open]::backdrop {
+  animation: fade-in 160ms ease-out;
+}
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .palette[open] .palette-panel {
+    animation: fade-in 120ms ease-out;
+  }
 }

@@ -92,6 +92,12 @@ create table if not exists public.postoj_entries (
 alter table public.postoj_drivers add column if not exists is_owner boolean not null default false;
 alter table public.postoj_entries add column if not exists is_owner boolean not null default false;
 alter table public.postoj_entries add column if not exists fuel_gross numeric(12, 2);
+-- Własny procent kierowcy (ułamek 0-1). NULL = stawka z ustawień.
+-- W rozliczeniu migawka z chwili rozliczenia, jak status studenta.
+alter table public.postoj_drivers add column if not exists rate numeric(6, 4)
+  check (rate is null or (rate >= 0 and rate <= 1));
+alter table public.postoj_entries add column if not exists rate numeric(6, 4)
+  check (rate is null or (rate >= 0 and rate <= 1));
 
 create index if not exists postoj_entries_week on public.postoj_entries (owner, week);
 create index if not exists postoj_entries_driver on public.postoj_entries (owner, driver_id);

@@ -5,18 +5,21 @@ import { api, describeError, flushQueue } from "../data/cloud";
 import { useSession } from "../data/session";
 import { Spinner } from "../ui/motion";
 import { num1, pct, plural, shortDate, zl } from "../domain/format";
+import { defaultRates } from "../domain/engine";
 import { driverWeeks } from "../domain/schedule";
 import { currentWeek } from "../domain/week";
 import type { Driver, Shift } from "../domain/types";
 import { newId, useFleet } from "../store/useFleet";
 import { ListToolbar, NoMatches, fold } from "../ui/Filters";
 import { Sheet, useRetained } from "../ui/Sheet";
+import { useOpenFromUrl } from "../ui/useOpenFromUrl";
 import { toast } from "../ui/Toast";
 import {
   Badge,
   Button,
   Empty,
   Field,
+  OptionalNumberInput,
   PageHeader,
   Panel,
   Plate,
@@ -35,6 +38,7 @@ const blank = (): Driver => ({
   email: "",
   shift: "day",
   active: true,
+  rate: null,
 });
 
 const COLS = "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)]";
@@ -86,6 +90,7 @@ export function Drivers() {
   const shown = useRetained(draft);
   const isNew = shown ? !drivers.some((d) => d.id === shown.id) : false;
   const patch = (p: Partial<Driver>) => setDraft((d) => (d ? { ...d, ...p } : d));
+  useOpenFromUrl(drivers, setDraft, () => setDraft(blank()));
 
   /* Średnie z ostatnich czterech rozliczonych tygodni każdego kierowcy. */
   const stats = useMemo(() => {
@@ -294,6 +299,7 @@ export function Drivers() {
                         <span className="truncate text-[0.9375rem] font-medium text-ink">{d.name}</span>
                         {d.owner ? <Badge tone="green">Właściciel</Badge> : null}
                         {d.student && !d.owner ? <Badge tone="green">Student</Badge> : null}
+                        {d.rate !== null && !d.owner ? <Badge>{pct(d.rate, 1)}</Badge> : null}
                         {!d.active ? <Badge>Nieaktywny</Badge> : null}
                       </span>
 
@@ -452,11 +458,35 @@ export function Drivers() {
                 onChange={(student) => patch({ student })}
                 label="Student do 26 lat"
                 hint={
-                  shown.student
-                    ? `Stawka ${pct(params.studentBase)}, po progu kursów ${pct(params.studentHigh)}. Bez składek ZUS po stronie spółki.`
-                    : `Stawka ${pct(params.regularBase)}, po progu kursów ${pct(params.regularHigh)}. Spółka dolicza ZUS pracodawcy.`
+                  shown.rate !== null
+                    ? shown.student
+                      ? "Bez składek ZUS po stronie spółki."
+                      : "Spółka dolicza ZUS pracodawcy."
+                    : shown.student
+                      ? `Stawka ${pct(params.studentBase)}, po progu kursów ${pct(params.studentHigh)}. Bez składek ZUS po stronie spółki.`
+                      : `Stawka ${pct(params.regularBase)}, po progu kursów ${pct(params.regularHigh)}. Spółka dolicza ZUS pracodawcy.`
                 }
               />
+            ) : null}
+
+            {!shown.owner ? (
+              <Field
+                label="Własny procent od utargu"
+                hint={
+                  shown.rate !== null
+                    ? `Zastępuje stawki z ustawień, także po progu kursów. Działa w nowych rozliczeniach, wpisane już tygodnie zmienisz w samym rozliczeniu. Wyczyść pole, żeby wrócić do stawek z ustawień.`
+                    : `Puste pole: stawka z ustawień, ${pct(defaultRates(shown.student, params).base)}, po progu ${pct(defaultRates(shown.student, params).high)}. Wpisz procent, jeśli z tym kierowcą jest inna umowa.`
+                }
+              >
+                <OptionalNumberInput
+                  value={shown.rate}
+                  onChange={(rate) => patch({ rate })}
+                  percent
+                  max={100}
+                  suffix="%"
+                  placeholder={`z ustawień: ${pct(defaultRates(shown.student, params).base)}`}
+                />
+              </Field>
             ) : null}
 
             <Field label="Preferowana zmiana" hint="Podpowiedź do układania grafiku. Auta i dni ustawiasz w zakładce Grafik.">

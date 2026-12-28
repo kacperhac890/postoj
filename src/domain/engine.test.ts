@@ -10,6 +10,7 @@ const entry = (over: Partial<Entry>): Entry => ({
   mode: "commission",
   student: true,
   owner: false,
+  rate: null,
   vehicleId: "v",
   fuelGross: null,
   revenue: 4400,
@@ -169,5 +170,40 @@ describe("właściciel spółki za kierownicą", () => {
     const e = normEntry(old as Entry);
     expect(e.owner).toBe(false);
     expect(e.fuelGross).toBeNull();
+  });
+});
+
+describe("własny procent kierowcy", () => {
+  const p = defaultParams;
+
+  it("zastępuje stawkę z ustawień przed progiem i po progu", () => {
+    const before = settle(entry({ rate: 0.52, trips: 50, revenue: 4000, hours: 40 }), p);
+    const after = settle(entry({ rate: 0.52, trips: 200, revenue: 4000, hours: 40 }), p);
+    expect(before.rate).toBe(0.52);
+    expect(after.rate).toBe(0.52);
+    expect(before.customRate).toBe(true);
+    expect(before.share).toBeCloseTo(2080, 6);
+  });
+
+  it("bez własnego procentu liczy stawką z ustawień", () => {
+    const s = settle(entry({ rate: null, student: false, trips: 50 }), p);
+    expect(s.rate).toBe(p.regularBase);
+    expect(s.customRate).toBe(false);
+  });
+
+  it("ZUS pracodawcy dalej zależy od statusu studenta", () => {
+    const student = settle(entry({ rate: 0.5, student: true }), p);
+    const regular = settle(entry({ rate: 0.5, student: false }), p);
+    expect(student.employerZus).toBe(0);
+    expect(regular.employerZus).toBeGreaterThan(0);
+  });
+
+  it("dane ze starszej wersji i bzdury w polu dają stawkę z ustawień", () => {
+    const old = { ...entry({}) } as Partial<Entry>;
+    delete old.rate;
+    expect(normEntry(old as Entry).rate).toBeNull();
+    expect(normEntry(entry({ rate: 1.5 })).rate).toBeNull();
+    expect(normEntry(entry({ rate: Number.NaN })).rate).toBeNull();
+    expect(normEntry(entry({ rate: 0.48 })).rate).toBe(0.48);
   });
 });

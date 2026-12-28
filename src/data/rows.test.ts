@@ -30,6 +30,16 @@ describe("mapowanie wierszy bazy", () => {
     expect(back.trips).toBe(101);
   });
 
+  it("własny procent kierowcy z typu numeric wraca jako liczba, brak jako null", () => {
+    const d = { ...data.drivers[0], rate: 0.52 };
+    expect(rowToDriver({ ...driverToRow(d), rate: "0.5200" }).rate).toBe(0.52);
+    expect(rowToDriver({ ...driverToRow(d), rate: null }).rate).toBeNull();
+    /* Widok kolegów z floty nie ma kolumny z procentem. */
+    const { rate: _omit, ...noRate } = driverToRow(d);
+    expect(rowToDriver(noRate).rate).toBeNull();
+    expect(rowToEntry({ ...entryToRow(data.entries[0]), rate: "0.4500" }).rate).toBe(0.45);
+  });
+
   it("brakujące kroki przygotowania auta są traktowane jako niezrobione", () => {
     const v = rowToVehicle({ ...vehicleToRow(data.vehicles[0]), prep: { inspection: true } });
     expect(v.prep).toEqual({ inspection: true, registration: false, marking: false, extract: false, meter: false });

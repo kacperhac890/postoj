@@ -104,7 +104,7 @@ export function Login({ initial = "sign-in" }: { initial?: View }) {
       <main className="flex min-h-dvh flex-col px-5 py-6 sm:px-8 lg:min-h-0 lg:py-10">
         <div className="flex items-center gap-2.5 lg:hidden">
           <Mark size={28} />
-          <span className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-ink">FlotBase</span>
+          <span className="display text-[1.0625rem] text-ink">FlotBase</span>
         </div>
 
         <div className="mx-auto flex w-full max-w-[380px] flex-1 flex-col justify-center py-10">
@@ -120,7 +120,7 @@ export function Login({ initial = "sign-in" }: { initial?: View }) {
               </button>
             ) : null}
 
-            <h1 className="text-[1.625rem] leading-tight font-semibold tracking-[-0.02em] text-ink">{title}</h1>
+            <h1 className="display text-[2rem] leading-[1.1] text-balance text-ink">{title}</h1>
             {lead ? <p className="mt-1.5 text-[0.9375rem] text-ink-2">{lead}</p> : null}
 
             {view === "sent" || view === "confirm" ? (
@@ -244,7 +244,7 @@ export function Login({ initial = "sign-in" }: { initial?: View }) {
 function Notice({ email, text, onBack }: { email: string; text: string; onBack: () => void }) {
   return (
     <div className="mt-6">
-      <div className="flex items-start gap-3 rounded-panel border border-line bg-surface p-4">
+      <div className="flex items-start gap-3 rounded-panel border border-line bg-surface shadow-panel p-4">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-green-soft text-green-ink">
           <EnvelopeSimple size={18} />
         </span>
@@ -275,59 +275,68 @@ const SAMPLE = [
 ];
 
 function Showcase() {
+  const costs = SAMPLE.filter((r) => !r.in);
   return (
     <aside className="relative hidden overflow-hidden bg-green-deep text-on-deep lg:flex lg:flex-col lg:justify-between lg:p-10 xl:p-14">
-      <div className="flex items-center gap-2.5">
+      {/* Siatka pól postoju, gaśnie w stronę formularza. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.08] [background-image:linear-gradient(to_right,var(--color-on-deep)_1px,transparent_1px),linear-gradient(to_bottom,var(--color-on-deep)_1px,transparent_1px)] [background-size:36px_36px] [mask-image:radial-gradient(ellipse_at_20%_10%,black,transparent_70%)]"
+      />
+      <div className="relative flex items-center gap-2.5">
         <Mark size={30} />
-        <span className="text-[1.125rem] font-semibold tracking-[-0.01em]">FlotBase</span>
+        <span className="display text-[1.1875rem]">FlotBase</span>
       </div>
 
-      <div className="max-w-[440px]">
-        <p className="text-[1.75rem] leading-[1.2] font-semibold tracking-[-0.02em] text-balance">
+      <div className="relative max-w-[480px]">
+        <p className="display text-[2.5rem] leading-[1.05] text-balance xl:text-[2.875rem]">
           Wiesz, ile zarobiło każde auto, zanim zapytasz księgową.
         </p>
-        <p className="mt-3 text-[0.9375rem] leading-relaxed text-on-deep-2">
+        <p className="mt-4 max-w-[44ch] text-[0.9375rem] leading-relaxed text-on-deep-2">
           Tygodniowe rozliczenia kierowców na procent i na wynajem, koszty floty i próg rentowności w jednym
           miejscu.
         </p>
 
-        <div className="mt-9 rounded-panel border border-green-deep-2 bg-[oklch(0.29_0.052_162)] p-5">
+        <div className="mt-10 rounded-panel bg-on-deep/[0.05] p-5 ring-1 ring-on-deep/10">
           <div className="flex items-baseline justify-between text-[0.8125rem] text-on-deep-2">
-            <span className="font-medium text-on-deep">Rachunek tygodnia</span>
+            <span>Wynik tygodnia 52</span>
             <span>przykład</span>
           </div>
-          <ul className="mt-3 flex flex-col">
-            {SAMPLE.map((r, i) => (
+          <div className="figure mt-2 text-[3rem] leading-none font-[620] text-signal">483 zł</div>
+          <div className="mt-5 flex h-3 gap-[2px] overflow-hidden rounded-[4px]">
+            {costs.map((r, i) => (
+              <div
+                key={r.label}
+                className={cn("bar-grow h-full origin-left", ["bg-on-deep/60", "bg-on-deep/42", "bg-on-deep/28", "bg-on-deep/17"][i])}
+                style={{ width: `${r.w}%`, "--i": i + 2 } as CSSProperties}
+              />
+            ))}
+            <div className="bar-grow h-full flex-1 origin-left bg-signal" style={{ "--i": 6 } as CSSProperties} />
+          </div>
+          <ul className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2">
+            {costs.map((r, i) => (
               <Ledger key={r.label} {...r} i={i} />
             ))}
           </ul>
-          <div className="mt-3 flex items-baseline justify-between border-t border-green-deep-2 pt-3">
-            <span className="text-[0.875rem] font-medium">Wynik tygodnia</span>
-            <span className="num text-[1.375rem] font-semibold tracking-[-0.02em] text-[oklch(0.84_0.12_156)]">
-              483 zł
-            </span>
-          </div>
         </div>
       </div>
 
-      <p className="text-[0.75rem] text-on-deep-2">Kwoty netto. Dane w przykładzie są zmyślone.</p>
+      <p className="relative text-[0.75rem] text-on-deep-2">Kwoty netto. Dane w przykładzie są zmyślone.</p>
     </aside>
   );
 }
 
-function Ledger({ label, value, w, in: income, i }: { label: string; value: string; w: number; in?: boolean; i: number }) {
+function Ledger({ label, value, i }: { label: string; value: string; w: number; in?: boolean; i: number }) {
   return (
-    <li className="stagger-item py-1.5" style={{ "--i": i + 2 } as CSSProperties}>
-      <div className="flex items-baseline justify-between text-[0.8125rem]">
-        <span className="text-on-deep-2">{label}</span>
-        <span className="num font-medium">{value}</span>
-      </div>
-      <div className="mt-1 h-1 rounded-full bg-green-deep-2">
-        <div
-          className={cn("bar-grow h-full w-full rounded-full", income ? "bg-[oklch(0.72_0.12_156)]" : "bg-on-deep-2/60")}
-          style={{ transform: `scaleX(${w / 100})`, "--i": i + 2 } as CSSProperties}
+    <li className="stagger-item flex items-baseline justify-between gap-3 text-[0.8125rem]" style={{ "--i": i + 2 } as CSSProperties}>
+      <span className="flex items-center gap-1.5 text-on-deep-2">
+        <span
+          aria-hidden="true"
+          className={cn("h-2 w-2 rounded-[2px]", ["bg-on-deep/60", "bg-on-deep/42", "bg-on-deep/28", "bg-on-deep/17"][i])}
         />
-      </div>
+        {label}
+      </span>
+      <span className="num font-medium">{value}</span>
     </li>
   );
 }

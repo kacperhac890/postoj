@@ -99,6 +99,20 @@ zapisane w przeglądarce, z przykładowymi rozmowami przy danych przykładowych.
    Żeby zaproszenia e-mailem docierały, ustaw własny SMTP (Authentication → Emails → SMTP), albo używaj
    „Skopiuj link”.
 
+### Wygląd maili
+
+Gotowe szablony są w `supabase/templates`. Wklejasz je w Supabase → Authentication → Emails → Templates
+(zakładka „Source”), każdy z tematem:
+
+| Szablon w Supabase | Plik | Temat |
+|---|---|---|
+| Invite user | `invite.html` | Zaproszenie do FlotBase |
+| Reset password | `recovery.html` | Ustaw nowe hasło do FlotBase |
+| Change email address | `email-change.html` | Potwierdź zmianę adresu e-mail |
+
+Zaproszenie samo dobiera treść: kierowca dostaje tekst o grafiku i rozliczeniach (z imieniem z karty),
+właściciel floty o zarządzaniu flotą. Poczta wychodzi z `powiadomienia@flotbase.pl` (własny SMTP home.pl, serwer `poczta2602967.home.pl`, port 465). Na ten adres jest konto Google z logo z `brand/flotbase-avatar.png`, więc Gmail pokazuje awatar FlotBase przy nadawcy. Kontakt dla ludzi: `kontakt@flotbase.pl`.
+
 ## Bezpieczeństwo
 
 - Dostęp do danych pilnuje baza: zasady RLS na każdej tabeli, osobne widoki dla kierowców bez kosztów
@@ -114,6 +128,23 @@ zapisane w przeglądarce, z przykładowymi rozmowami przy danych przykładowych.
   Providers → Email) i potwierdzanie zmiany adresu e-mail („Secure email change”).
 - Testy uprawnień: `supabase/schema.sql` sprawdzany na prawdziwym Postgresie (PGlite) z kontami
   operatora, drugiego właściciela, kierowców, obcego i niezalogowanego.
+
+## Poruszanie się po aplikacji
+
+- **Wyszukiwarka:** `Ctrl+K` (na Macu `Cmd+K`) albo `/` z dowolnego ekranu, przycisk „Szukaj” w panelu bocznym, lupa w górnym pasku na telefonie. Znajduje ekrany, auta (po rejestracji, także bez spacji, np. `zs50`), kierowców, otwarte usterki i akcje: wpisz rozliczenie, dodaj auto, dodaj kierowcę, zgłoś usterkę. Strzałki wybierają, Enter otwiera. Konto kierowcy widzi tylko ekrany i usterki.
+- **Linki do kart:** `#/flota?id=…` i `#/kierowcy?id=…` otwierają kartę auta lub kierowcy, `?nowe=1` pusty formularz. Parametr znika z adresu po otwarciu.
+- **Godziny każdego auta:** w panelu „Godziny na auto” na pulpicie rozwijana lista aut z godzinami online z rozliczeń wybranego tygodnia na tle celu i obsadą w grafiku (ile z 14 zmian ma kierowcę). Na górze auta, które jeżdżą najmniej; poniżej 60% celu pasek jest bursztynowy. Klik w auto otwiera jego kartę. Lista pamięta, czy była rozwinięta.
+- **Motyw:** jasny, ciemny albo jak w systemie, w Ustawieniach (Wygląd) i szybki przełącznik w panelu bocznym.
+
+## Procent kierowców
+
+- Stawki ogólne (student i pozostali, przed progiem kursów i po nim) ustawiasz w Ustawieniach albo
+  suwakami w Kalkulatorze. To te same liczby: zmiana w jednym miejscu działa w drugim i w rozliczeniach.
+- Kierowca może mieć **własny procent** w karcie kierowcy. Zastępuje on stawki ogólne, także po progu kursów.
+  ZUS pracodawcy dalej zależy od statusu studenta. Puste pole oznacza stawkę ogólną.
+- Rozliczenie tygodnia zapamiętuje procent z chwili wpisania, jak status studenta, więc zmiana w karcie
+  nie przepisuje historii. Procent konkretnego tygodnia zmienisz w samym rozliczeniu.
+- Kalkulator liczy plan stawkami ogólnymi, bez indywidualnych procentów.
 
 ## Paliwo i właściciel za kierownicą
 

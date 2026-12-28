@@ -12,7 +12,10 @@ import {
   Gauge,
   GearSix,
   IdentificationCard,
+  MagnifyingGlass,
+  Moon,
   Receipt,
+  Sun,
   SignIn,
   SignOut,
   Wrench,
@@ -24,6 +27,8 @@ import { leaveGuest, refreshAccount, signOut, useSession } from "../data/session
 import { useFleet } from "../store/useFleet";
 import { Button, Panel, cn } from "../ui/kit";
 import { PageSkeleton, Spinner } from "../ui/motion";
+import { setThemePref, useTheme } from "../ui/theme";
+import { CommandPalette, PALETTE_SHORTCUT, openPalette } from "../ui/CommandPalette";
 import { Mark } from "./Mark";
 
 type Item = { to: string; label: string; icon: Icon };
@@ -51,7 +56,7 @@ function Unread({ count, className }: { count: number; className?: string }): Re
   return (
     <span
       className={cn(
-        "num absolute flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-red px-1 text-[0.625rem] leading-none font-semibold text-white",
+        "num absolute flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-red px-1 text-[0.625rem] leading-none font-semibold text-white ring-2 ring-green-deep dark:text-[oklch(0.18_0.03_25)]",
         className,
       )}
       aria-label={`${count} nowych wiadomości`}
@@ -101,17 +106,29 @@ export function Shell() {
   return (
     <div className="min-h-dvh md:pl-[84px] lg:pl-[240px]">
       {/* Panel boczny: szyna z ikonami na tablecie, pełny panel na komputerze */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[84px] flex-col bg-green-deep px-2.5 py-4 md:flex lg:w-[240px] lg:px-3">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[84px] flex-col border-r border-on-deep/6 bg-green-deep px-2.5 py-4 md:flex lg:w-[240px] lg:px-3">
         <Link to="/" className="flex items-center gap-2.5 rounded-control px-2 py-1.5 max-lg:justify-center">
           <Mark />
-          <span className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-on-deep max-lg:hidden">FlotBase</span>
+          <span className="display text-[1.125rem] text-on-deep max-lg:hidden">FlotBase</span>
         </Link>
 
-        <nav aria-label="Główna nawigacja" className="relative mt-6 flex flex-col gap-1">
+        <button
+          type="button"
+          onClick={openPalette}
+          title={`Szukaj (${PALETTE_SHORTCUT})`}
+          aria-label="Szukaj"
+          className="press mt-5 flex h-10 items-center gap-2.5 rounded-control bg-on-deep/[0.06] px-3 text-[0.875rem] text-on-deep-2 ring-1 ring-on-deep/[0.08] hover:bg-on-deep/[0.09] hover:text-on-deep max-lg:justify-center max-lg:px-0"
+        >
+          <MagnifyingGlass size={17} className="shrink-0" />
+          <span className="flex-1 text-left max-lg:hidden">Szukaj</span>
+          <kbd className="rounded-[4px] bg-on-deep/[0.08] px-1.5 py-0.5 font-mono text-[0.6875rem] max-lg:hidden">{PALETTE_SHORTCUT}</kbd>
+        </button>
+
+        <nav aria-label="Główna nawigacja" className="relative mt-3 flex flex-col gap-1">
           {/* Tło aktywnej pozycji jeździ między pozycjami zamiast przeskakiwać. */}
           <span
             aria-hidden="true"
-            className="nav-indicator absolute inset-x-0 top-0 h-14 rounded-control bg-green-deep-2 lg:h-10"
+            className="nav-indicator absolute inset-x-0 top-0 h-14 rounded-control bg-on-deep/[0.08] ring-1 ring-on-deep/[0.06] lg:h-10"
             style={{
               transform: `translateY(calc(${at} * (100% + 0.25rem)))`,
               opacity: active < 0 ? 0 : 1,
@@ -127,13 +144,13 @@ export function Shell() {
                 cn(
                   "press relative flex items-center gap-3 rounded-control text-[0.9375rem] font-medium",
                   "h-14 flex-col justify-center gap-1 px-1 text-[0.6875rem] lg:h-10 lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-[0.9375rem]",
-                  isActive ? "text-white" : "text-on-deep-2 hover:text-on-deep",
+                  isActive ? "text-on-deep" : "text-on-deep-2 hover:text-on-deep",
                 )
               }
             >
               {({ isActive }) => (
                 <>
-                  <span className="relative shrink-0">
+                  <span className={cn("relative shrink-0 transition-colors duration-150", isActive && "text-signal")}>
                     <Icon size={19} weight={isActive ? "fill" : "regular"} />
                     {to === "/usterki" ? <Unread count={unread} className="-top-1.5 -right-2.5" /> : null}
                   </span>
@@ -146,7 +163,7 @@ export function Shell() {
 
         <div className="mt-auto flex flex-col gap-2">
           {demo ? (
-            <p className="rounded-control border border-green-deep-2 px-3 py-2.5 text-[0.75rem] leading-snug text-on-deep-2 max-lg:hidden">
+            <p className="rounded-control border border-on-deep/10 px-3 py-2.5 text-[0.75rem] leading-snug text-on-deep-2 max-lg:hidden">
               Oglądasz dane przykładowe. Usuniesz je w ustawieniach.
             </p>
           ) : null}
@@ -157,13 +174,14 @@ export function Shell() {
               cn(
                 "press flex items-center rounded-control font-medium",
                 "h-14 flex-col justify-center gap-1 text-[0.6875rem] lg:h-10 lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-[0.9375rem]",
-                isActive ? "bg-green-deep-2 text-white" : "text-on-deep-2 hover:bg-green-deep-2/60 hover:text-on-deep",
+                isActive ? "bg-on-deep/[0.08] text-on-deep" : "text-on-deep-2 hover:bg-on-deep/[0.05] hover:text-on-deep",
               )
             }
           >
             <GearSix size={19} className="shrink-0" />
             <span className="max-lg:leading-none">Ustawienia</span>
           </NavLink>
+          <ThemeSwitch />
           <Account />
         </div>
       </aside>
@@ -172,10 +190,18 @@ export function Shell() {
       <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-bg/90 px-4 backdrop-blur-md md:hidden">
         <Link to="/" className="flex items-center gap-2.5">
           <Mark size={26} />
-          <span className="text-[1.0625rem] font-semibold tracking-[-0.01em] text-ink">FlotBase</span>
+          <span className="display text-[1.0625rem] text-ink">FlotBase</span>
         </Link>
         <div className="flex items-center gap-1">
           <SyncDot />
+          <button
+            type="button"
+            onClick={openPalette}
+            aria-label="Szukaj"
+            className="press flex h-10 w-10 items-center justify-center rounded-control text-ink-2 hover:bg-sunken"
+          >
+            <MagnifyingGlass size={21} />
+          </button>
           {demo && mode !== "guest" ? (
             <Link
               to="/ustawienia"
@@ -242,6 +268,8 @@ export function Shell() {
         )}
       </main>
 
+      <CommandPalette />
+
       {/* Dolna nawigacja: telefon */}
       <nav
         aria-label="Główna nawigacja"
@@ -288,6 +316,25 @@ export function Shell() {
   );
 }
 
+/** Szybki przełącznik jasny / ciemny w panelu bocznym. Pełny wybór,
+    razem z "jak w systemie", jest w ustawieniach. */
+function ThemeSwitch() {
+  const { theme } = useTheme();
+  const dark = theme === "dark";
+  return (
+    <button
+      type="button"
+      onClick={() => setThemePref(dark ? "light" : "dark")}
+      title={dark ? "Włącz jasny motyw" : "Włącz ciemny motyw"}
+      aria-label={dark ? "Włącz jasny motyw" : "Włącz ciemny motyw"}
+      className="press flex h-14 flex-col items-center justify-center gap-1 rounded-control text-[0.6875rem] font-medium text-on-deep-2 hover:bg-on-deep/[0.05] hover:text-on-deep lg:h-10 lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-[0.9375rem]"
+    >
+      {dark ? <Sun size={19} className="shrink-0" /> : <Moon size={19} className="shrink-0" />}
+      <span className="max-lg:leading-none">{dark ? "Jasny motyw" : "Ciemny motyw"}</span>
+    </button>
+  );
+}
+
 /* ------------------------------------------------------------------
    Konto i stan zapisu
    ------------------------------------------------------------------ */
@@ -306,7 +353,7 @@ function Account() {
         type="button"
         onClick={leaveGuest}
         title="Zaloguj się"
-        className="press flex h-14 flex-col items-center justify-center gap-1 rounded-control bg-green text-[0.6875rem] font-medium text-white hover:bg-green-hover lg:h-10 lg:flex-row lg:gap-2 lg:text-[0.875rem]"
+        className="press flex h-14 flex-col items-center justify-center gap-1 rounded-control bg-green text-[0.6875rem] font-medium text-on-green hover:bg-green-hover lg:h-10 lg:flex-row lg:gap-2 lg:text-[0.875rem]"
       >
         <SignIn size={18} />
         <span className="max-lg:leading-none">Zaloguj się</span>
@@ -361,7 +408,7 @@ function SyncDot() {
       <button
         type="button"
         onClick={leaveGuest}
-        className="press mr-1 flex h-8 items-center gap-1.5 rounded-full bg-green px-3 text-[0.75rem] font-medium text-white"
+        className="press mr-1 flex h-8 items-center gap-1.5 rounded-full bg-green px-3 text-[0.75rem] font-medium text-on-green"
       >
         <SignIn size={14} />
         Zaloguj

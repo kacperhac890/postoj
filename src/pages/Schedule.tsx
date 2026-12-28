@@ -320,7 +320,7 @@ export function Schedule() {
             onClick={() => setDay(i)}
             className={cn(
               "press flex min-w-[3.25rem] shrink-0 flex-col items-center rounded-control border px-2 py-1.5",
-              active ? "border-green bg-green text-white" : "border-line-strong bg-surface text-ink-2",
+              active ? "border-green bg-green text-on-green" : "border-line-strong bg-surface text-ink-2",
             )}
           >
             <span className="text-[0.75rem] font-semibold capitalize">{l.short}</span>
@@ -329,12 +329,12 @@ export function Schedule() {
               <span
                 className={cn(
                   "mt-0.5 h-1.5 w-1.5 rounded-full",
-                  free > 0 ? (active ? "bg-white/70" : "bg-amber") : "bg-transparent",
+                  free > 0 ? (active ? "bg-on-green/70" : "bg-amber") : "bg-transparent",
                 )}
                 aria-label={free > 0 ? `${free} wolnych zmian` : undefined}
               />
             ) : date === today ? (
-              <span className={cn("mt-0.5 h-1.5 w-1.5 rounded-full", active ? "bg-white/70" : "bg-green")} />
+              <span className={cn("mt-0.5 h-1.5 w-1.5 rounded-full", active ? "bg-on-green/70" : "bg-green")} />
             ) : null}
           </button>
         );
@@ -810,7 +810,7 @@ function DriverPicker({
               className={cn(
                 "press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border pr-1.5 pl-3 text-[0.8125rem] transition-colors duration-150",
                 on
-                  ? "border-green bg-green text-white"
+                  ? "border-green bg-green text-on-green"
                   : "border-line-strong bg-surface text-ink-2 hover:border-ink-3 hover:text-ink",
               )}
             >
@@ -818,7 +818,7 @@ function DriverPicker({
               <span
                 className={cn(
                   "num inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[0.6875rem] font-semibold",
-                  on ? "bg-white/20 text-white" : d.total ? "bg-sunken text-ink-2" : "bg-amber-soft text-amber",
+                  on ? "bg-on-green/20 text-on-green" : d.total ? "bg-sunken text-ink-2" : "bg-amber-soft text-amber",
                 )}
               >
                 {d.total}

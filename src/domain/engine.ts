@@ -36,6 +36,16 @@ export const defaultParams: Params = {
 
 const net = (gross: number, p: Params) => gross / (1 + p.vatStd);
 
+/** Procent kierowcy jako ułamek 0-1 albo null, gdy brak lub bzdura. */
+export function validRate(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null;
+}
+
+/** Stawka z ustawień dla kierowcy bez własnego procentu: przed progiem i po progu. */
+export function defaultRates(student: boolean, p: Params) {
+  return student ? { base: p.studentBase, high: p.studentHigh } : { base: p.regularBase, high: p.regularHigh };
+}
+
 /* ------------------------------------------------------------------
    Rozliczenie jednego kierowcy za tydzień
    ------------------------------------------------------------------ */
@@ -44,6 +54,8 @@ export interface Settlement {
   reached: boolean;
   /** Stawka procentowa kierowcy. Dla wynajmu 0. */
   rate: number;
+  /** Stawka pochodzi z karty kierowcy, a nie z ustawień. */
+  customRate: boolean;
   /** Udział kierowcy w utargu. */
   share: number;
   /** Dopłata do minimalnej stawki godzinowej. */
@@ -89,6 +101,7 @@ export function settle(e: Entry, p: Params): Settlement {
     return {
       reached,
       rate: 0,
+      customRate: false,
       share: 0,
       topUp: 0,
       payout: 0,
@@ -112,6 +125,7 @@ export function settle(e: Entry, p: Params): Settlement {
     return {
       reached,
       rate: 0,
+      customRate: false,
       share: 0,
       topUp: 0,
       payout: 0,
@@ -128,13 +142,18 @@ export function settle(e: Entry, p: Params): Settlement {
     };
   }
 
-  const rate = e.student
-    ? reached
-      ? p.studentHigh
-      : p.studentBase
-    : reached
-      ? p.regularHigh
-      : p.regularBase;
+  /* Własny procent z karty kierowcy wygrywa ze stawkami z ustawień,
+     także po progu kursów. */
+  const customRate = validRate(e.rate) !== null;
+  const rate = customRate
+    ? (e.rate as number)
+    : e.student
+      ? reached
+        ? p.studentHigh
+        : p.studentBase
+      : reached
+        ? p.regularHigh
+        : p.regularBase;
   const share = e.revenue * rate;
   const topUp = p.minWageTopUp ? Math.max(0, e.hours * p.minWage - share) : 0;
   const payout = share + topUp + e.bonus - e.deduction;
@@ -144,6 +163,7 @@ export function settle(e: Entry, p: Params): Settlement {
   return {
     reached,
     rate,
+    customRate,
     share,
     topUp,
     payout,

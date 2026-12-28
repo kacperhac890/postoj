@@ -88,14 +88,16 @@ export function demoData(today = new Date()): FleetData {
     vehicle: number | null,
     shift: Driver["shift"],
     active = true,
+    rate: number | null = null,
   ): Driver => {
     if (vehicle) home.set(`demo-d${n}`, `demo-v${vehicle}`);
-    return { id: `demo-d${n}`, name, phone: "", email: "", student, shift, active, owner: false };
+    return { id: `demo-d${n}`, name, phone: "", email: "", student, shift, active, owner: false, rate };
   };
 
   const drivers: Driver[] = [
     person(1, "Marta W.", true, 1, "day"),
-    person(2, "Igor M.", false, 1, "night"),
+    /* Doświadczony kierowca z wynegocjowanym własnym procentem. */
+    person(2, "Igor M.", false, 1, "night", true, 0.5),
     person(3, "Oliwia P.", true, 2, "day"),
     person(4, "Kuba S.", true, 2, "night"),
     person(5, "Tomasz K.", false, 3, "day"),
@@ -145,6 +147,7 @@ export function demoData(today = new Date()): FleetData {
         mode: vehicle.mode,
         student: d.student,
         owner: false,
+        rate: d.rate,
         fuelGross: null,
         vehicleId: vehicle.id,
         revenue: Math.round(hours * rate),
@@ -201,6 +204,7 @@ export function demoData(today = new Date()): FleetData {
       mode: vehicle.mode,
       student: true,
       owner: false,
+      rate: null,
       fuelGross: null,
       vehicleId: vehicle.id,
       revenue: Math.round(hours * between(50, 60)),

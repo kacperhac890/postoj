@@ -68,7 +68,7 @@ export function MySettlements() {
         }
       />
 
-      <dl className="mb-4 grid grid-cols-3 overflow-hidden rounded-panel border border-line bg-surface">
+      <dl className="mb-4 grid grid-cols-3 overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
         {[
           { label: `Wypłaty, ${recent.length} ${plural(recent.length, "tydzień", "tygodnie", "tygodni")}`, v: earned, f: zl },
           { label: "Utarg z aplikacji", v: revenue, f: zl },
@@ -161,7 +161,7 @@ export function MySettlements() {
                 <>
                   <Row
                     label="Udział w utargu"
-                    hint={`${pct(preview.rate)}${preview.reached ? ", próg kursów" : ""}`}
+                    hint={`${pct(preview.rate, 1)}${preview.customRate ? "" : preview.reached ? ", próg kursów" : ""}`}
                     value={zlExact(preview.share)}
                   />
                   {preview.topUp > 0 ? (

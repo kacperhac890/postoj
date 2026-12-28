@@ -45,7 +45,7 @@ export function ListToolbar<T extends string>({
               className={cn(
                 "press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[0.8125rem] font-medium whitespace-nowrap",
                 active
-                  ? "border-green bg-green text-white"
+                  ? "border-green bg-green text-on-green"
                   : "border-line-strong bg-surface text-ink-2 hover:border-ink-3 hover:text-ink",
               )}
             >
@@ -54,7 +54,7 @@ export function ListToolbar<T extends string>({
                 className={cn(
                   "num rounded-full px-1.5 text-[0.6875rem] leading-[1.125rem]",
                   active
-                    ? "bg-white/20 text-white"
+                    ? "bg-on-green/20 text-on-green"
                     : c.tone === "amber" && c.count > 0
                       ? "bg-amber-soft text-amber"
                       : "bg-sunken text-ink-3",

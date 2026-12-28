@@ -1,3 +1,4 @@
+import { validRate } from "../domain/engine";
 import type { Assignment, Driver, Duty, Entry, Mode, PrepKey, Shift, Vehicle, VehicleStatus } from "../domain/types";
 
 /* Zamiana obiektów aplikacji na wiersze tabel i z powrotem.
@@ -55,6 +56,7 @@ export const driverToRow = (d: Driver): Row => ({
   shift: d.shift,
   active: d.active,
   is_owner: d.owner,
+  rate: validRate(d.rate),
 });
 
 export const rowToDriver = (r: Row): Driver => ({
@@ -66,6 +68,7 @@ export const rowToDriver = (r: Row): Driver => ({
   shift: (r.shift as Shift) ?? "flex",
   active: Boolean(r.active),
   owner: Boolean(r.is_owner),
+  rate: r.rate == null ? null : validRate(n(r.rate)),
 });
 
 export const entryToRow = (e: Entry): Row => ({
@@ -75,6 +78,7 @@ export const entryToRow = (e: Entry): Row => ({
   mode: e.mode,
   student: e.student,
   is_owner: e.owner,
+  rate: validRate(e.rate),
   vehicle_id: e.vehicleId,
   fuel_gross: e.fuelGross == null ? null : n(e.fuelGross),
   revenue: n(e.revenue),
@@ -92,6 +96,7 @@ export const rowToEntry = (r: Row): Entry => ({
   mode: r.mode as Mode,
   student: Boolean(r.student),
   owner: Boolean(r.is_owner),
+  rate: r.rate == null ? null : validRate(n(r.rate)),
   vehicleId: r.vehicle_id == null ? null : String(r.vehicle_id),
   fuelGross: r.fuel_gross == null ? null : n(r.fuel_gross),
   revenue: n(r.revenue),

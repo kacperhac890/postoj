@@ -350,7 +350,7 @@ function Thread({
   const groups = groupByDay(messages ?? []);
 
   return (
-    <section className="enter flex flex-col overflow-hidden rounded-panel border border-line bg-surface lg:h-[calc(100dvh-8rem)] lg:min-h-[30rem]">
+    <section className="enter flex flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel lg:h-[calc(100dvh-8rem)] lg:min-h-[30rem]">
       <header className="shrink-0 border-b border-line px-4 py-3 md:px-5">
         <div className="flex items-center gap-2">
           <Link
@@ -479,11 +479,11 @@ function Bubble({ m, first }: { m: Message; first: boolean }) {
       <div
         className={cn(
           "max-w-[min(34rem,85%)] rounded-[14px] px-3.5 py-2 text-[0.9375rem] leading-snug break-words whitespace-pre-wrap",
-          m.mine ? "rounded-br-[4px] bg-green text-white" : "rounded-bl-[4px] bg-sunken text-ink",
+          m.mine ? "rounded-br-[4px] bg-green text-on-green" : "rounded-bl-[4px] bg-sunken text-ink",
         )}
       >
         {m.body}
-        <span className={cn("num ml-2 inline-block translate-y-px text-[0.6875rem]", m.mine ? "text-white/75" : "text-ink-3")}>
+        <span className={cn("num ml-2 inline-block translate-y-px text-[0.6875rem]", m.mine ? "text-on-green/75" : "text-ink-3")}>
           {time.format(new Date(m.createdAt))}
         </span>
       </div>

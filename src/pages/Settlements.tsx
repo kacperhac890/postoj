@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Check, Receipt } from "@phosphor-icons/react";
-import { fuelNet, settle } from "../domain/engine";
+import { defaultRates, fuelNet, settle } from "../domain/engine";
 import { num1, pct, plural, zl, zlExact } from "../domain/format";
 import type { Driver, Entry, Vehicle } from "../domain/types";
 import { driverWeeks } from "../domain/schedule";
@@ -128,6 +128,7 @@ function FleetSettlements() {
       mode: car.mode,
       student: l.driver.student,
       owner: l.driver.owner,
+      rate: l.driver.rate,
       vehicleId: car.id,
       fuelGross: null,
       revenue: 0,
@@ -158,7 +159,7 @@ function FleetSettlements() {
       </PageHeader>
 
       {lines.length > 0 ? (
-        <dl className="mb-4 grid grid-cols-2 overflow-hidden rounded-panel border border-line bg-surface md:grid-cols-4">
+        <dl className="mb-4 grid grid-cols-2 overflow-hidden rounded-panel border border-line bg-surface shadow-panel md:grid-cols-4">
           {[
             {
               label: "Do wypłaty kierowcom",
@@ -189,7 +190,7 @@ function FleetSettlements() {
               <dt className="text-[0.75rem] text-ink-3">{item.label}</dt>
               <dd
                 className={cn(
-                  "num mt-0.5 text-[1.125rem] font-semibold tracking-[-0.01em] md:text-[1.25rem]",
+                  "figure mt-1 text-[1.25rem] font-[620] md:text-[1.5rem]",
                   item.accent ? "text-green-ink" : "text-ink",
                 )}
               >
@@ -235,7 +236,7 @@ function FleetSettlements() {
             action={
               <Link
                 to={noFleet ? (vehicles.length === 0 ? "/flota" : "/kierowcy") : "/grafik"}
-                className="press inline-flex h-10 items-center rounded-control bg-green px-4 text-[0.9375rem] font-medium text-white hover:bg-green-hover"
+                className="press inline-flex h-10 items-center rounded-control bg-green px-4 text-[0.9375rem] font-medium text-on-green hover:bg-green-hover"
               >
                 {noFleet ? (vehicles.length === 0 ? "Przejdź do floty" : "Przejdź do kierowców") : "Otwórz grafik"}
               </Link>
@@ -324,7 +325,7 @@ function FleetSettlements() {
                                 ? "do pobrania"
                                 : s.topUp > 0
                                   ? "z dopłatą do minimum"
-                                  : `stawka ${pct(s.rate)}`}
+                                  : `stawka ${pct(s.rate, 1)}`}
                           </span>
                         </span>
                         {s.ownerDrive ? (
@@ -478,6 +479,32 @@ function FleetSettlements() {
                 <NumberInput value={shown.trips} onChange={(trips) => patch({ trips: Math.round(trips) })} />
               </Field>
             </div>
+            {shown.mode === "commission" && !shown.owner ? (
+              <Field
+                label="Procent kierowcy w tym tygodniu"
+                hint={
+                  shown.rate !== null
+                    ? "Własny procent, także po progu kursów. Wyczyść pole, żeby liczyć stawką z ustawień."
+                    : `Puste pole: stawka z ustawień, ${pct(defaultRates(shown.student, params).base)}, po progu ${pct(
+                        defaultRates(shown.student, params).high,
+                      )}.${shownDriver && shownDriver.rate !== null ? ` W karcie kierowcy: ${pct(shownDriver.rate, 1)}.` : ""}`
+                }
+              >
+                <OptionalNumberInput
+                  value={shown.rate}
+                  onChange={(rate) => patch({ rate })}
+                  percent
+                  max={100}
+                  suffix="%"
+                  placeholder={`z ustawień: ${pct(
+                    shown.trips >= params.tripThreshold
+                      ? defaultRates(shown.student, params).high
+                      : defaultRates(shown.student, params).base,
+                  )}`}
+                />
+              </Field>
+            ) : null}
+
             {shown.mode === "commission" || shown.owner ? (
               <Field
                 label="Paliwo, realny koszt brutto"
@@ -539,7 +566,7 @@ function FleetSettlements() {
                 <>
                   <Row
                     label="Udział w utargu"
-                    hint={`${pct(preview.rate)}${preview.reached ? ", próg kursów" : ""}`}
+                    hint={`${pct(preview.rate, 1)}${preview.customRate ? ", własny procent" : preview.reached ? ", próg kursów" : ""}`}
                     value={zlExact(preview.share)}
                   />
                   {preview.topUp > 0 ? (

@@ -12,6 +12,7 @@ import type { Mode, Vehicle, VehicleStatus } from "../domain/types";
 import { newId, useFleet } from "../store/useFleet";
 import { ListToolbar, NoMatches, fold } from "../ui/Filters";
 import { Sheet, useRetained } from "../ui/Sheet";
+import { useOpenFromUrl } from "../ui/useOpenFromUrl";
 import { toast } from "../ui/Toast";
 import {
   Badge,
@@ -107,6 +108,7 @@ export function Fleet() {
 
   const schedule = useFleet((s) => s.schedule);
   const editable = useSession((s) => s.role) === "admin";
+  useOpenFromUrl(vehicles, setDraft, () => setDraft(blank()), editable);
 
   /* Kto jeździ danym autem w tym tygodniu, według grafiku, od najczęstszego. */
   const crewOf = useMemo(() => {
@@ -461,7 +463,7 @@ export function Fleet() {
                         <span
                           className={cn(
                             "flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] border transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-green",
-                            on ? "border-green bg-green text-white" : "border-line-strong bg-surface",
+                            on ? "border-green bg-green text-on-green" : "border-line-strong bg-surface",
                           )}
                         >
                           {on ? <Check size={13} weight="bold" /> : null}

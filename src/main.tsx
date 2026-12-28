@@ -15,6 +15,10 @@ import { Schedule } from "./pages/Schedule";
 import { Settings } from "./pages/Settings";
 import { Settlements } from "./pages/Settlements";
 import { Toaster } from "./ui/Toast";
+import { initTheme } from "./ui/theme";
+
+/* Motyw przed pierwszym rysowaniem, żeby ekran nie mignął jasno. */
+initTheme();
 
 /* Strona nie daje się osadzić w cudzej ramce (ochrona przed podstawionym
    klikaniem). GitHub Pages nie pozwala ustawić nagłówka, więc pilnuje tego skrypt. */

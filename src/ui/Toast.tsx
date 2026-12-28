@@ -62,14 +62,14 @@ function Item({ t }: { t: ToastItem }) {
     <div
       role={t.tone === "error" ? "alert" : "status"}
       className={cn(
-        "toast pointer-events-auto flex w-full items-start gap-2.5 rounded-panel bg-green-deep py-2.5 pr-1.5 pl-3.5 text-[0.875rem] text-on-deep shadow-[0_12px_32px_-12px_oklch(0.2_0.04_162/0.5)]",
+        "toast pointer-events-auto flex w-full items-start gap-2.5 rounded-panel bg-green-deep py-2.5 pr-1.5 pl-3.5 text-[0.875rem] text-on-deep ring-1 ring-on-deep/10 shadow-[0_12px_32px_-12px_oklch(0.2_0.04_162/0.5)]",
         t.leaving && "toast-leave",
       )}
     >
       <Icon
         size={18}
         weight="fill"
-        className={cn("mt-px shrink-0", t.tone === "error" ? "text-[oklch(0.78_0.13_35)]" : "text-[oklch(0.8_0.12_156)]")}
+        className={cn("mt-px shrink-0", t.tone === "error" ? "text-[oklch(0.78_0.13_35)]" : "text-signal")}
       />
       <span className="min-w-0 flex-1 py-px leading-snug">{t.text}</span>
       <button

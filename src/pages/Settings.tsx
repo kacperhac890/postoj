@@ -1,13 +1,16 @@
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { CloudCheck, DownloadSimple, HardDrives, SignIn, SignOut, UploadSimple } from "@phosphor-icons/react";
 import { cloudConfigured, describeError } from "../data/cloud";
 import { leaveGuest, setNewPassword, signOut, useSession } from "../data/session";
 import { toast } from "../ui/Toast";
 import { Spinner } from "../ui/motion";
-import { plural } from "../domain/format";
+import { pct, plural } from "../domain/format";
 import type { Params } from "../domain/types";
 import { exportSnapshot, useFleet } from "../store/useFleet";
-import { Button, Field, NumberInput, PageHeader, Panel, TextInput, Toggle } from "../ui/kit";
+import { Button, Field, NumberInput, PageHeader, Panel, Segmented, TextInput, Toggle } from "../ui/kit";
+import { setThemePref, useTheme } from "../ui/theme";
+import type { ThemePref } from "../ui/theme";
 import { OwnersPanel } from "./Owners";
 
 export function Settings() {
@@ -19,6 +22,8 @@ export function Settings() {
   const loadDemo = useFleet((s) => s.loadDemo);
   const clearAll = useFleet((s) => s.clearAll);
   const importData = useFleet((s) => s.importData);
+  const allDrivers = useFleet((s) => s.drivers);
+  const ownRates = allDrivers.filter((d) => d.active && !d.owner && d.rate !== null);
 
   const mode = useSession((s) => s.mode);
   const role = useSession((s) => s.role);
@@ -68,8 +73,9 @@ export function Settings() {
     return (
       <>
         <PageHeader title="Konto" />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
           <AccountPanel />
+          <ThemePanel />
         </div>
       </>
     );
@@ -93,6 +99,7 @@ export function Settings() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
         {cloudConfigured ? <AccountPanel /> : null}
         <OwnersPanel />
+        <ThemePanel />
 
         <Panel title="Kierowcy na procent">
           <div className="grid grid-cols-2 gap-3">
@@ -102,6 +109,27 @@ export function Settings() {
             {num("regularHigh", "Pozostali po progu", "%", undefined, true)}
             {num("tripThreshold", "Próg kursów w tygodniu", undefined, "Od tylu kursów działa wyższa stawka i niższy czynsz.")}
             {num("employerZus", "ZUS pracodawcy", "%", "Od wypłaty kierowców bez statusu studenta.", true)}
+          </div>
+          <div className="mt-4 border-t border-line pt-3 text-[0.8125rem] leading-snug text-ink-2">
+            {ownRates.length > 0 ? (
+              <>
+                <span className="font-medium text-ink">Własny procent: </span>
+                {ownRates.map((d, i) => (
+                  <span key={d.id} className="num">
+                    {i > 0 ? ", " : ""}
+                    {d.name} {pct(d.rate as number, 1)}
+                  </span>
+                ))}
+                . Tych kierowców stawki powyżej nie dotyczą.{" "}
+              </>
+            ) : (
+              "Stawki dotyczą wszystkich kierowców na procent. "
+            )}
+            Indywidualny procent ustawisz w{" "}
+            <Link to="/kierowcy" className="font-medium text-green-ink underline underline-offset-2">
+              karcie kierowcy
+            </Link>
+            .
           </div>
         </Panel>
 
@@ -356,6 +384,29 @@ function AccountPanel() {
           ) : null}
         </form>
       ) : null}
+    </Panel>
+  );
+}
+
+/** Wygląd: jasny na dzień, ciemny na wieczór, albo jak w systemie. */
+function ThemePanel() {
+  const { pref, theme } = useTheme();
+  return (
+    <Panel title="Wygląd" aside={theme === "dark" ? "teraz ciemny" : "teraz jasny"}>
+      <Segmented<ThemePref>
+        label="Motyw"
+        value={pref}
+        onChange={setThemePref}
+        options={[
+          { value: "system", label: "Jak w systemie" },
+          { value: "light", label: "Jasny" },
+          { value: "dark", label: "Ciemny" },
+        ]}
+      />
+      <p className="mt-3 text-[0.8125rem] leading-relaxed text-ink-2">
+        „Jak w systemie” przełącza się sam, gdy telefon albo komputer przechodzi w tryb ciemny wieczorem. Wybór
+        zostaje w tej przeglądarce.
+      </p>
     </Panel>
   );
 }

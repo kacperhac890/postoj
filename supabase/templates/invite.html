@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>Zaproszenie do FlotBase</title>
+</head>
+<body style="margin:0;padding:0;background:#f4f8f5;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f4f8f5;">Ustaw hasło i zacznij korzystać z FlotBase.</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f8f5" style="background:#f4f8f5;">
+    <tr><td align="center" style="padding:32px 16px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+        <tr><td style="padding:0 4px 20px;">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td valign="middle">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
+                <tr><td width="32" height="32" align="center" valign="middle" bgcolor="#153e2b" style="width:32px;height:32px;background:#153e2b;border-radius:8px;">
+                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
+                    <tr><td width="7" height="7" style="width:7px;height:7px;background:#e1efe6;border-radius:2px;font-size:0;line-height:0;">&nbsp;</td><td width="2" style="width:2px;font-size:0;line-height:0;">&nbsp;</td><td width="7" height="7" style="width:7px;height:7px;background:#60b381;border-radius:2px;font-size:0;line-height:0;">&nbsp;</td></tr>
+                    <tr><td colspan="3" height="2" style="height:2px;font-size:0;line-height:0;">&nbsp;</td></tr>
+                    <tr><td width="7" height="7" style="width:7px;height:7px;background:#60b381;border-radius:2px;font-size:0;line-height:0;">&nbsp;</td><td width="2" style="width:2px;font-size:0;line-height:0;">&nbsp;</td><td width="7" height="7" style="width:7px;height:7px;background:#e1efe6;border-radius:2px;font-size:0;line-height:0;">&nbsp;</td></tr>
+                  </table>
+                </td></tr>
+              </table>
+            </td>
+            <td valign="middle" style="padding-left:10px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:17px;font-weight:600;letter-spacing:-0.01em;color:#121f19;">FlotBase</td>
+          </tr></table>
+        </td></tr>
+        <tr><td bgcolor="#ffffff" style="background:#ffffff;border:1px solid #dbe1dd;border-radius:10px;padding:32px 28px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;color:#121f19;">
+          <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;color:#121f19;">{{ if .Data.name }}{{ .Data.name }}, masz{{ else }}Masz{{ end }} zaproszenie do FlotBase</h1>
+{{ if .Data.postoj_driver }}
+          <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#414e47;">Szef Twojej floty założył Ci konto. W FlotBase zobaczysz swój grafik zmian i tygodniowe rozliczenia, a gdy coś będzie nie tak z autem, zgłosisz usterkę.</p>
+{{ else }}
+          <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#414e47;">Masz dostęp do FlotBase jako właściciel floty. Dodasz auta i kierowców, ułożysz grafik zmian i policzysz tygodniowe rozliczenia. Swoich kierowców zaprosisz prosto z aplikacji.</p>
+{{ end }}
+          <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#414e47;">Kliknij przycisk, ustaw hasło i gotowe. Logujesz się adresem <strong style="color:#121f19;">{{ .Email }}</strong>.</p>
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 20px;"><tr>
+            <td bgcolor="#0a7646" style="background:#0a7646;border-radius:8px;">
+              <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:13px 22px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">Ustaw hasło i wejdź</a>
+            </td>
+          </tr></table>
+          <p style="margin:0 0 20px;font-size:14px;line-height:1.55;color:#414e47;">Link działa jeden raz i przez ograniczony czas. Jeśli wygaśnie, poproś o nowe zaproszenie.</p>
+          <p style="margin:0;padding-top:16px;border-top:1px solid #dbe1dd;font-size:12px;line-height:1.5;color:#616c66;">Przycisk nie działa? Skopiuj ten adres do przeglądarki:<br>
+            <a href="{{ .ConfirmationURL }}" style="color:#00502d;word-break:break-all;">{{ .ConfirmationURL }}</a></p>
+        </td></tr>
+        <tr><td style="padding:20px 4px 0;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:12px;line-height:1.5;color:#616c66;">
+          FlotBase: flota, kierowcy, rozliczenia<br>
+          <a href="https://flotbase.pl" style="color:#616c66;">flotbase.pl</a> &middot; <a href="mailto:kontakt@flotbase.pl" style="color:#616c66;">kontakt@flotbase.pl</a>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>

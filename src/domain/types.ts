@@ -43,6 +43,9 @@ export interface Driver {
   active: boolean;
   /** Właściciel spółki za kierownicą: bez wypłaty, cały utarg zostaje w spółce. */
   owner: boolean;
+  /** Własny procent od utargu (ułamek, np. 0.52). Zastępuje stawki z ustawień,
+      także po progu kursów. Brak (null) = stawka z ustawień. */
+  rate: number | null;
 }
 
 /** Zmiana w grafiku: dniówka albo nocka. */
@@ -69,6 +72,8 @@ export interface Entry {
   student: boolean;
   /** Kierowca był w tym tygodniu właścicielem spółki: bez wypłaty. */
   owner: boolean;
+  /** Własny procent kierowcy w tym tygodniu. Brak (null) = stawka z ustawień. */
+  rate: number | null;
   vehicleId: string | null;
   /** Realny koszt paliwa brutto za ten tydzień. Brak (null) = szacunek z ustawień. */
   fuelGross: number | null;
