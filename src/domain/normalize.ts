@@ -22,5 +22,8 @@ export const normEntry = (e: Entry): Entry => ({
   ...e,
   owner: e.owner === true,
   rate: validRate(e.rate),
+  /* Rozliczenia sprzed zmiany zasad Bolta liczyły wyższą stawkę od kursów. */
+  bonusRule: e.bonusRule === "acceptance" ? "acceptance" : "trips",
+  acceptance: validRate(e.acceptance),
   fuelGross: typeof e.fuelGross === "number" && Number.isFinite(e.fuelGross) ? e.fuelGross : null,
 });

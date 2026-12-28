@@ -1,4 +1,4 @@
-import type { Entry, Params, Vehicle } from "./types";
+import type { BonusRule, Entry, Params, Vehicle } from "./types";
 
 /* ==================================================================
    SILNIK WYLICZEŃ
@@ -17,7 +17,10 @@ export const defaultParams: Params = {
   studentHigh: 0.6,
   regularBase: 0.45,
   regularHigh: 0.5,
+  /* Bolt przyznaje bonus za akceptację powyżej 60% w tygodniu. */
+  bonusRule: "acceptance",
   tripThreshold: 120,
+  acceptanceThreshold: 0.6,
   rentBase: 850,
   rentReduced: 700,
   rentalFee: 0.1,
@@ -46,11 +49,29 @@ export function defaultRates(student: boolean, p: Params) {
   return student ? { base: p.studentBase, high: p.studentHigh } : { base: p.regularBase, high: p.regularHigh };
 }
 
+/** Czy kierowca wyrobił warunek wyższej stawki według zasady z rozliczenia.
+    Akceptacja musi być wyższa niż próg; bez wpisanej akceptacji warunek nie jest spełniony. */
+export function bonusReached(e: Pick<Entry, "bonusRule" | "acceptance" | "trips">, p: Params): boolean {
+  if (e.bonusRule === "acceptance") {
+    const a = validRate(e.acceptance);
+    return a !== null && a > p.acceptanceThreshold;
+  }
+  return e.trips >= p.tripThreshold;
+}
+
+/** Krótka nazwa warunku do podpisów: „próg 120 kursów” albo „akceptacja ponad 60%”. */
+export function bonusName(rule: BonusRule, p: Params): string {
+  return rule === "acceptance"
+    ? `akceptacja ponad ${Math.round(p.acceptanceThreshold * 100)}%`
+    : `próg ${p.tripThreshold} kursów`;
+}
+
 /* ------------------------------------------------------------------
    Rozliczenie jednego kierowcy za tydzień
    ------------------------------------------------------------------ */
 
 export interface Settlement {
+  /** Warunek wyższej stawki spełniony (kursy albo akceptacja, według rozliczenia). */
   reached: boolean;
   /** Stawka procentowa kierowcy. Dla wynajmu 0. */
   rate: number;
@@ -89,7 +110,7 @@ export function fuelNet(e: Pick<Entry, "hours" | "fuelGross">, p: Params) {
 }
 
 export function settle(e: Entry, p: Params): Settlement {
-  const reached = e.trips >= p.tripThreshold;
+  const reached = bonusReached(e, p);
   const ratePerHour = e.hours > 0 ? e.revenue / e.hours : 0;
   const fuelActual = e.fuelGross !== null && e.fuelGross !== undefined;
 
@@ -254,7 +275,7 @@ export interface Scenario {
   ratePerHour: number;
   /** Jaka część godzin aut prowizyjnych przypada na studentów (0-1). */
   studentShare: number;
-  /** Jaka część kierowców wyrabia próg kursów (0-1). */
+  /** Jaka część kierowców ma bonus: próg kursów albo akceptację (0-1). */
   thresholdShare: number;
   firstLease: number;
   otherLease: number;

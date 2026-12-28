@@ -347,7 +347,7 @@ export function Drivers() {
                             {zl(s.revenue / s.weeks)}, {num1(s.hours / s.weeks)} h,{" "}
                             <span
                               className={
-                                tripsPerWeek !== null && tripsPerWeek >= params.tripThreshold
+                                params.bonusRule === "trips" && tripsPerWeek !== null && tripsPerWeek >= params.tripThreshold
                                   ? "font-medium text-green-ink"
                                   : undefined
                               }

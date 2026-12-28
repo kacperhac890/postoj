@@ -98,6 +98,13 @@ alter table public.postoj_drivers add column if not exists rate numeric(6, 4)
   check (rate is null or (rate >= 0 and rate <= 1));
 alter table public.postoj_entries add column if not exists rate numeric(6, 4)
   check (rate is null or (rate >= 0 and rate <= 1));
+-- Za co przysługuje wyższa stawka w tym rozliczeniu: kursy albo akceptacja
+-- (zasady Bolta). Wcześniejsze rozliczenia liczyły od kursów.
+alter table public.postoj_entries add column if not exists bonus_rule text not null default 'trips'
+  check (bonus_rule in ('trips', 'acceptance'));
+-- Wskaźnik akceptacji kierowcy w tygodniu (ułamek 0-1). NULL = nie wpisano.
+alter table public.postoj_entries add column if not exists acceptance numeric(5, 4)
+  check (acceptance is null or (acceptance >= 0 and acceptance <= 1));
 
 create index if not exists postoj_entries_week on public.postoj_entries (owner, week);
 create index if not exists postoj_entries_driver on public.postoj_entries (owner, driver_id);

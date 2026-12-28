@@ -102,12 +102,39 @@ export function Settings() {
         <ThemePanel />
 
         <Panel title="Kierowcy na procent">
+          <div className="mb-4 flex flex-col gap-3">
+            <div>
+              <span className="mb-1.5 block text-[0.8125rem] font-medium text-ink-2">
+                Wyższa stawka i niższy czynsz za
+              </span>
+              <Segmented
+                label="Warunek wyższej stawki"
+                value={params.bonusRule}
+                onChange={(bonusRule) => setParams({ bonusRule })}
+                options={[
+                  { value: "acceptance", label: "Akceptację" },
+                  { value: "trips", label: "Liczbę kursów" },
+                ]}
+              />
+              <span className="mt-1.5 block text-[0.75rem] leading-snug text-ink-3">
+                {params.bonusRule === "acceptance"
+                  ? "Zasady Bolta: kierowca z akceptacją wyższą niż próg w danym tygodniu dostaje stawkę po progu, a najemca niższy czynsz. Akceptację wpisujesz w rozliczeniu."
+                  : "Wyższa stawka i niższy czynsz od określonej liczby kursów w tygodniu."}{" "}
+                Zmiana dotyczy nowych rozliczeń. Wpisane wcześniej zostają przy swojej zasadzie; w każdym można ją
+                przełączyć.
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {params.bonusRule === "acceptance"
+                ? num("acceptanceThreshold", "Próg akceptacji", "%", "Wyższa stawka powyżej tego progu.", true)
+                : num("tripThreshold", "Próg kursów w tygodniu", undefined, "Od tylu kursów.")}
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             {num("studentBase", "Student", "%", undefined, true)}
-            {num("studentHigh", "Student po progu", "%", undefined, true)}
+            {num("studentHigh", "Student z bonusem", "%", undefined, true)}
             {num("regularBase", "Pozostali", "%", undefined, true)}
-            {num("regularHigh", "Pozostali po progu", "%", undefined, true)}
-            {num("tripThreshold", "Próg kursów w tygodniu", undefined, "Od tylu kursów działa wyższa stawka i niższy czynsz.")}
+            {num("regularHigh", "Pozostali z bonusem", "%", undefined, true)}
             {num("employerZus", "ZUS pracodawcy", "%", "Od wypłaty kierowców bez statusu studenta.", true)}
           </div>
           <div className="mt-4 border-t border-line pt-3 text-[0.8125rem] leading-snug text-ink-2">
@@ -136,7 +163,7 @@ export function Settings() {
         <Panel title="Wynajem auta">
           <div className="grid grid-cols-2 gap-3">
             {num("rentBase", "Czynsz tygodniowy brutto", "zł")}
-            {num("rentReduced", "Czynsz po progu kursów", "zł")}
+            {num("rentReduced", "Czynsz z bonusem", "zł")}
             {num("rentalFee", "Opłata od utargu", "%", "Od utargu netto najemcy.", true)}
             {num("vatStd", "VAT na czynsz i koszty", "%", undefined, true)}
           </div>

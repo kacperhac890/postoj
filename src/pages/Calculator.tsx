@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { ProfitCurve } from "../charts/charts";
-import { breakEvenRate, model, planScenario, scenarioFromFleet } from "../domain/engine";
+import { bonusName, breakEvenRate, model, planScenario, scenarioFromFleet } from "../domain/engine";
 import type { Scenario } from "../domain/engine";
 import { num1, pct, plural, zl } from "../domain/format";
 import type { Params } from "../domain/types";
@@ -168,9 +168,9 @@ export function Calculator() {
               {(
                 [
                   ["studentBase", "Student"],
-                  ["studentHigh", `Student po progu ${params.tripThreshold} kursów`],
+                  ["studentHigh", `Student z bonusem (${bonusName(params.bonusRule, params)})`],
                   ["regularBase", "Pozostali"],
-                  ["regularHigh", `Pozostali po progu ${params.tripThreshold} kursów`],
+                  ["regularHigh", `Pozostali z bonusem (${bonusName(params.bonusRule, params)})`],
                 ] as [keyof Params, string][]
               ).map(([key, label]) => (
                 <Dial
@@ -208,8 +208,8 @@ export function Calculator() {
                 percent
               />
               <Dial
-                label={`Kierowcy z progiem ${params.tripThreshold} kursów`}
-                hint="Po progu rośnie stawka kierowcy na procent i spada czynsz najemcy."
+                label={`Kierowcy z bonusem: ${bonusName(params.bonusRule, params)}`}
+                hint="Z bonusem rośnie stawka kierowcy na procent i spada czynsz najemcy."
                 value={scenario.thresholdShare}
                 onChange={(v) => set({ thresholdShare: Math.min(1, Math.max(0, v)) })}
                 min={0}

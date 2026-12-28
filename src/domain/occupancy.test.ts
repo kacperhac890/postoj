@@ -21,6 +21,8 @@ const entry = (over: Partial<Entry>): Entry => ({
   student: true,
   owner: false,
   rate: null,
+  bonusRule: "trips",
+  acceptance: null,
   vehicleId: "v1",
   fuelGross: null,
   revenue: 0,

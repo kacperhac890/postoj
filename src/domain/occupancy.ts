@@ -157,6 +157,7 @@ export type CheckKind =
   | "odd-trips"
   | "other-car"
   | "mixed-modes"
+  | "no-acceptance"
   | "top-up";
 
 export interface Check {
@@ -235,6 +236,15 @@ export function checkEntry(
       kind: "odd-trips",
       level: "warn",
       text: `${num1(e.trips / e.hours)} kursu na godzinę online to bardzo dużo. Sprawdź liczbę kursów i godziny.`,
+    });
+
+  if (e.bonusRule === "acceptance" && e.acceptance === null && touched && !e.owner && (e.mode === "rental" || e.rate === null))
+    out.push({
+      kind: "no-acceptance",
+      level: "warn",
+      text: `Brak wskaźnika akceptacji. Bez niego ${
+        e.mode === "rental" ? "czynsz liczy się pełny" : "stawka liczy się bez bonusu"
+      }, nawet jeśli kierowca miał ponad ${Math.round(params.acceptanceThreshold * 100)}%.`,
     });
 
   const main = plan.cars[0]?.vehicleId;

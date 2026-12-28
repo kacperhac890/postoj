@@ -11,6 +11,8 @@ const entry = (over: Partial<Entry>): Entry => ({
   student: true,
   owner: false,
   rate: null,
+  bonusRule: "trips",
+  acceptance: null,
   vehicleId: "v",
   fuelGross: null,
   revenue: 4400,
@@ -205,5 +207,39 @@ describe("własny procent kierowcy", () => {
     expect(normEntry(entry({ rate: 1.5 })).rate).toBeNull();
     expect(normEntry(entry({ rate: Number.NaN })).rate).toBeNull();
     expect(normEntry(entry({ rate: 0.48 })).rate).toBe(0.48);
+  });
+});
+
+describe("bonus za akceptację (zasady Bolta)", () => {
+  const p = defaultParams;
+  const acc = (acceptance: number | null, over: Partial<Entry> = {}) =>
+    entry({ bonusRule: "acceptance", acceptance, trips: 40, ...over });
+
+  it("akceptacja wyższa niż 60% daje stawkę z bonusem, bez względu na kursy", () => {
+    expect(settle(acc(0.61), p)).toMatchObject({ reached: true, rate: p.studentHigh });
+    expect(settle(acc(0.61, { student: false }), p).rate).toBe(p.regularHigh);
+  });
+
+  it("równo 60%, mniej albo brak wpisu: stawka podstawowa", () => {
+    expect(settle(acc(0.6), p)).toMatchObject({ reached: false, rate: p.studentBase });
+    expect(settle(acc(0.45), p).reached).toBe(false);
+    expect(settle(acc(null, { trips: 500 }), p).reached).toBe(false);
+  });
+
+  it("w wynajmie akceptacja obniża czynsz", () => {
+    expect(settle(acc(0.8, { mode: "rental" }), p).rentGross).toBe(p.rentReduced);
+    expect(settle(acc(0.5, { mode: "rental" }), p).rentGross).toBe(p.rentBase);
+  });
+
+  it("dawne rozliczenia nadal liczą od kursów", () => {
+    expect(settle(entry({ bonusRule: "trips", acceptance: null, trips: 130 }), p).reached).toBe(true);
+    expect(normEntry({ ...entry({}), bonusRule: undefined, acceptance: undefined } as unknown as Entry)).toMatchObject({
+      bonusRule: "trips",
+      acceptance: null,
+    });
+  });
+
+  it("własny procent kierowcy wygrywa także z bonusem za akceptację", () => {
+    expect(settle(acc(0.9, { rate: 0.52 }), p).rate).toBe(0.52);
   });
 });

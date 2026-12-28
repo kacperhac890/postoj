@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Check, Info, Receipt, Warning } from "@phosphor-icons/react";
-import { defaultRates, fuelNet, settle } from "../domain/engine";
+import { bonusName, bonusReached, defaultRates, fuelNet, settle } from "../domain/engine";
 import { num1, pct, plural, zl, zlExact } from "../domain/format";
 import type { Driver, Entry, Vehicle } from "../domain/types";
 import { driverWeeks } from "../domain/schedule";
@@ -27,6 +27,7 @@ import {
   Panel,
   Plate,
   Row,
+  Segmented,
   Select,
   Toggle,
   cn,
@@ -142,6 +143,8 @@ function FleetSettlements() {
       student: l.driver.student,
       owner: l.driver.owner,
       rate: l.driver.rate,
+      bonusRule: params.bonusRule,
+      acceptance: null,
       vehicleId: car.id,
       fuelGross: null,
       revenue: 0,
@@ -310,7 +313,9 @@ function FleetSettlements() {
                           {l.shifts} {plural(l.shifts, "zmiana", "zmiany", "zmian")} · {num1(l.plan.hours)} h
                         </span>
                       ) : null}
-                      {s?.reached ? <Badge tone="green">Próg kursów</Badge> : null}
+                      {s?.reached ? (
+                        <Badge tone="green">{l.entry?.bonusRule === "acceptance" ? "Akceptacja" : "Próg kursów"}</Badge>
+                      ) : null}
                       {l.checks.some((c) => c.level === "warn") ? (
                         <span title={l.checks.filter((c) => c.level === "warn").map((c) => c.text).join("\n")}>
                           <Badge tone="amber">
@@ -519,10 +524,63 @@ function FleetSettlements() {
               >
                 <NumberInput value={shown.hours} onChange={(hours) => patch({ hours })} suffix="h" />
               </Field>
-              <Field label="Liczba kursów" hint={`Próg: ${params.tripThreshold}`}>
+              <Field label="Liczba kursów" hint={shown.bonusRule === "trips" ? `Próg: ${params.tripThreshold}` : undefined}>
                 <NumberInput value={shown.trips} onChange={(trips) => patch({ trips: Math.round(trips) })} />
               </Field>
             </div>
+
+            {!shown.owner ? (
+              <div className="flex flex-col gap-3 rounded-control border border-line px-3 py-3">
+                <div>
+                  <span className="mb-1.5 block text-[0.8125rem] font-medium text-ink-2">
+                    {shown.mode === "rental" ? "Niższy czynsz za" : "Wyższa stawka za"}
+                  </span>
+                  <Segmented
+                    label="Warunek wyższej stawki"
+                    value={shown.bonusRule}
+                    onChange={(bonusRule) => patch({ bonusRule })}
+                    options={[
+                      { value: "acceptance", label: "Akceptację" },
+                      { value: "trips", label: "Liczbę kursów" },
+                    ]}
+                  />
+                </div>
+                {shown.bonusRule === "acceptance" ? (
+                  <Field
+                    label="Wskaźnik akceptacji w tym tygodniu"
+                    hint={
+                      shown.acceptance === null
+                        ? `Z aplikacji Bolt. Wyższy niż ${pct(params.acceptanceThreshold)}: ${
+                            shown.mode === "rental" ? "niższy czynsz" : "wyższa stawka"
+                          }.`
+                        : bonusReached(shown, params)
+                          ? `Powyżej ${pct(params.acceptanceThreshold)}: ${shown.mode === "rental" ? "niższy czynsz" : "wyższa stawka"}.`
+                          : `Do wyższej stawki potrzeba więcej niż ${pct(params.acceptanceThreshold)}.`
+                    }
+                  >
+                    <OptionalNumberInput
+                      value={shown.acceptance}
+                      onChange={(acceptance) => patch({ acceptance })}
+                      percent
+                      max={100}
+                      suffix="%"
+                      placeholder="nie wpisano"
+                    />
+                  </Field>
+                ) : (
+                  <p className="text-[0.75rem] leading-snug text-ink-3">
+                    {bonusReached(shown, params)
+                      ? `Wyrobiony ${bonusName("trips", params)}.`
+                      : `Do progu brakuje ${Math.max(0, params.tripThreshold - shown.trips)} ${plural(
+                          Math.max(0, params.tripThreshold - shown.trips),
+                          "kursu",
+                          "kursów",
+                          "kursów",
+                        )}.`}
+                  </p>
+                )}
+              </div>
+            ) : null}
             {shown.mode === "commission" && !shown.owner ? (
               <Field
                 label="Procent kierowcy w tym tygodniu"
@@ -541,7 +599,7 @@ function FleetSettlements() {
                   max={100}
                   suffix="%"
                   placeholder={`z ustawień: ${pct(
-                    shown.trips >= params.tripThreshold
+                    bonusReached(shown, params)
                       ? defaultRates(shown.student, params).high
                       : defaultRates(shown.student, params).base,
                   )}`}
@@ -645,7 +703,7 @@ function FleetSettlements() {
                 <>
                   <Row
                     label="Udział w utargu"
-                    hint={`${pct(preview.rate, 1)}${preview.customRate ? ", własny procent" : preview.reached ? ", próg kursów" : ""}`}
+                    hint={`${pct(preview.rate, 1)}${preview.customRate ? ", własny procent" : preview.reached ? `, ${bonusName(shown.bonusRule, params)}` : ""}`}
                     value={zlExact(preview.share)}
                   />
                   {preview.topUp > 0 ? (
@@ -680,7 +738,7 @@ function FleetSettlements() {
                 <>
                   <Row
                     label="Czynsz tygodniowy brutto"
-                    hint={preview.reached ? "obniżony, próg kursów" : undefined}
+                    hint={preview.reached ? `obniżony, ${bonusName(shown.bonusRule, params)}` : undefined}
                     value={zlExact(preview.rentGross)}
                   />
                   <Row label="Opłata od utargu" hint={pct(params.rentalFee)} value={zlExact(preview.fee)} />

@@ -6,6 +6,10 @@ export type Mode = "commission" | "rental";
 
 export type Shift = "day" | "night" | "flex";
 
+/** Za co kierowca dostaje wyższą stawkę (a najemca niższy czynsz):
+    za liczbę kursów w tygodniu albo za wskaźnik akceptacji w aplikacji. */
+export type BonusRule = "trips" | "acceptance";
+
 export type VehicleStatus = "active" | "service" | "idle";
 
 /** Kroki przygotowania auta do pracy na taxi. */
@@ -74,6 +78,10 @@ export interface Entry {
   owner: boolean;
   /** Własny procent kierowcy w tym tygodniu. Brak (null) = stawka z ustawień. */
   rate: number | null;
+  /** Zasada wyższej stawki z chwili rozliczenia: kursy albo akceptacja. */
+  bonusRule: BonusRule;
+  /** Wskaźnik akceptacji z aplikacji w tym tygodniu (ułamek, np. 0.72). Brak (null) = nie wpisano. */
+  acceptance: number | null;
   vehicleId: string | null;
   /** Realny koszt paliwa brutto za ten tydzień. Brak (null) = szacunek z ustawień. */
   fuelGross: number | null;
@@ -92,7 +100,11 @@ export interface Params {
   studentHigh: number;
   regularBase: number;
   regularHigh: number;
+  /** Za co przysługuje wyższa stawka i niższy czynsz w nowych rozliczeniach. */
+  bonusRule: BonusRule;
   tripThreshold: number;
+  /** Wyższa stawka, gdy akceptacja jest wyższa niż ten próg (ułamek). */
+  acceptanceThreshold: number;
 
   /* Wynajem: czynsz tygodniowy brutto i opłata od utargu. */
   rentBase: number;

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Check, Receipt } from "@phosphor-icons/react";
-import { settle } from "../domain/engine";
+import { bonusName, settle } from "../domain/engine";
 import { num1, pct, plural, zl, zlExact } from "../domain/format";
 import { driverWeeks } from "../domain/schedule";
 import type { Entry } from "../domain/types";
@@ -145,7 +145,18 @@ export function MySettlements() {
             <div className="rounded-control bg-sunken px-4 py-3">
               <Row label="Utarg netto z aplikacji" value={zlExact(shown.revenue)} />
               <Row label="Godziny online" value={`${num1(shown.hours)} h`} />
-              <Row label="Kursy" hint={`próg ${params.tripThreshold}`} value={String(shown.trips)} />
+              <Row
+                label="Kursy"
+                hint={shown.bonusRule === "trips" ? `próg ${params.tripThreshold}` : undefined}
+                value={String(shown.trips)}
+              />
+              {shown.bonusRule === "acceptance" ? (
+                <Row
+                  label="Akceptacja"
+                  hint={`próg ponad ${pct(params.acceptanceThreshold)}`}
+                  value={shown.acceptance === null ? "brak" : pct(shown.acceptance)}
+                />
+              ) : null}
               {shownShifts ? (
                 <Row
                   label="Zmiany w grafiku"
@@ -161,7 +172,7 @@ export function MySettlements() {
                 <>
                   <Row
                     label="Udział w utargu"
-                    hint={`${pct(preview.rate, 1)}${preview.customRate ? "" : preview.reached ? ", próg kursów" : ""}`}
+                    hint={`${pct(preview.rate, 1)}${preview.customRate ? "" : preview.reached ? `, ${bonusName(shown.bonusRule, params)}` : ""}`}
                     value={zlExact(preview.share)}
                   />
                   {preview.topUp > 0 ? (
@@ -176,7 +187,7 @@ export function MySettlements() {
                 <>
                   <Row
                     label="Czynsz tygodniowy brutto"
-                    hint={preview.reached ? "obniżony, próg kursów" : undefined}
+                    hint={preview.reached ? `obniżony, ${bonusName(shown.bonusRule, params)}` : undefined}
                     value={zlExact(preview.rentGross)}
                   />
                   <Row label="Opłata od utargu" hint={pct(params.rentalFee)} value={zlExact(preview.fee)} />

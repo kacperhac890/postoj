@@ -147,6 +147,17 @@ właściciel floty o zarządzaniu flotą. Poczta wychodzi z `powiadomienia@flotb
   nie przepisuje historii. Procent konkretnego tygodnia zmienisz w samym rozliczeniu.
 - Kalkulator liczy plan stawkami ogólnymi, bez indywidualnych procentów.
 
+### Bonus: akceptacja albo kursy
+
+- Wyższa stawka kierowcy na procent i niższy czynsz najemcy działają jak dawniej, zmienił się tylko warunek.
+  W Ustawieniach („Kierowcy na procent”) wybierasz, za co przysługują: **akceptację** (zasady Bolta:
+  wskaźnik akceptacji wyższy niż 60% w tygodniu, próg do zmiany) albo **liczbę kursów** (próg 120).
+- Przy akceptacji wpisujesz w rozliczeniu wskaźnik z aplikacji. Równo 60% albo brak wpisu oznacza stawkę
+  bez bonusu; rozliczenie bez wskaźnika dostaje ostrzeżenie „Sprawdź”.
+- Każde rozliczenie zapamiętuje zasadę z chwili wpisania. Zmiana w ustawieniach nie przelicza wcześniejszych
+  tygodni; w razie potrzeby zasadę przełączysz w samym rozliczeniu.
+- Własny procent z karty kierowcy nadal wygrywa ze stawkami ogólnymi, także z bonusem.
+
 ## Paliwo i właściciel za kierownicą
 
 - W rozliczeniu tygodnia auta na procent można wpisać realny koszt paliwa brutto z rachunków. Puste pole

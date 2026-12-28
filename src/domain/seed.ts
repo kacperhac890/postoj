@@ -148,6 +148,9 @@ export function demoData(today = new Date()): FleetData {
         student: d.student,
         owner: false,
         rate: d.rate,
+        /* Ostatnie trzy tygodnie już według nowych zasad Bolta: akceptacja. */
+        bonusRule: back <= 3 ? "acceptance" : "trips",
+        acceptance: back <= 3 ? 0.48 + ((index * 37 + back * 13) % 47) / 100 : null,
         fuelGross: null,
         vehicleId: vehicle.id,
         revenue: Math.round(hours * rate),
@@ -205,6 +208,8 @@ export function demoData(today = new Date()): FleetData {
       student: true,
       owner: false,
       rate: null,
+      bonusRule: back <= 3 ? "acceptance" : "trips",
+      acceptance: back <= 3 ? 0.66 + back / 100 : null,
       fuelGross: null,
       vehicleId: vehicle.id,
       revenue: Math.round(hours * between(50, 60)),

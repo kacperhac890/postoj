@@ -81,7 +81,7 @@ function FleetDashboard() {
     const commission = inWeek.filter((e) => e.mode === "commission");
     const cHours = commission.reduce((s, e) => s + e.hours, 0);
     const studentHours = commission.filter((e) => e.student).reduce((s, e) => s + e.hours, 0);
-    const reached = inWeek.filter((e) => e.trips >= params.tripThreshold).length;
+    const reached = inWeek.filter((e) => settle(e, params).reached).length;
     return breakEvenRate(
       {
         ...scenarioFromFleet(vehicles, scenario),
