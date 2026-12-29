@@ -86,6 +86,13 @@ Kierowca widzi tylko swoje zgłoszenia. Podpis i autora wiadomości ustawia baza
 pod szefa. Odpowiedź kierowcy w naprawionym zgłoszeniu otwiera je ponownie. Bez konta (gość) usterki są
 zapisane w przeglądarce, z przykładowymi rozmowami przy danych przykładowych.
 
+**Zdjęcia:** do 4 w jednej wiadomości, przy zgłoszeniu i w rozmowie (na telefonie aparat albo galeria,
+na komputerze także wklejenie zrzutu ekranu). Przeglądarka zmniejsza je przed wysłaniem do 1600 px
+i zapisuje na nowo jako JPEG, więc nie zawierają miejsca zrobienia (GPS). Pliki leżą w prywatnym magazynie
+Supabase `postoj-usterki`, który zakłada `schema.sql`: widzi je szef floty i kierowca, który zgłosił usterkę.
+Usunięcie zgłoszenia albo auta usuwa też zdjęcia. Bez konta zdjęcia są mniejsze (900 px) i zostają
+w pamięci przeglądarki.
+
 ### Wdrożenie (po każdej zmianie tych plików)
 
 1. Supabase → SQL Editor: uruchom cały `supabase/schema.sql`. Konto, które ma już dane floty, zostaje
@@ -122,7 +129,8 @@ właściciel floty o zarządzaniu flotą. Poczta wychodzi z `powiadomienia@flotb
 - Strona ma zasady bezpieczeństwa treści (CSP): skrypty tylko z tej strony, połączenia tylko do własnego
   projektu Supabase. Nie daje się osadzić w cudzej ramce, nie przekazuje adresu dalej (referrer)
   i nie jest indeksowana przez wyszukiwarki.
-- Limity w bazie: najwyżej 15 wiadomości na minutę i 10 zgłoszeń na godzinę na konto.
+- Limity w bazie: najwyżej 15 wiadomości na minutę i 10 zgłoszeń na godzinę na konto. Zdjęcia: tylko
+  JPEG do 3 MB, 60 na godzinę na konto i 200 na zgłoszenie. Adres zdjęcia jest podpisany i wygasa po godzinie.
 - Do zrobienia w panelu Supabase: wyłączona rejestracja (wyżej), Authentication → URL Configuration
   z adresem strony jako jedynym Redirect URL, minimalna długość hasła 8 znaków (Authentication →
   Providers → Email) i potwierdzanie zmiany adresu e-mail („Secure email change”).

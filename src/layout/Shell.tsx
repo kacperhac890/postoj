@@ -411,7 +411,8 @@ function SyncDot() {
         className="press mr-1 flex h-8 items-center gap-1.5 rounded-full bg-green px-3 text-[0.75rem] font-medium text-on-green"
       >
         <SignIn size={14} />
-        Zaloguj
+        {/* Na wąskim telefonie sama ikona: z napisem pasek nie mieści się w ekranie. */}
+        <span className="max-[26.5rem]:sr-only">Zaloguj</span>
       </button>
     );
   if (!cloudConfigured || mode !== "cloud") return null;

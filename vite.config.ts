@@ -10,20 +10,24 @@ import tailwindcss from "@tailwindcss/vite";
    wstrzyknięty obcy skrypt nie wyśle danych nigdzie indziej. */
 function contentSecurityPolicy(supabaseUrl: string | undefined): Plugin {
   let api = "";
+  let files = "";
   try {
     if (supabaseUrl) {
       const u = new URL(supabaseUrl);
       api = ` ${u.origin} wss://${u.host}`;
+      files = ` ${u.origin}`;
     }
   } catch {
     api = "";
+    files = "";
   }
   const policy = [
     "default-src 'self'",
     "script-src 'self'",
     /* Style w atrybutach (paski, animacje) i reguły podświetlenia grafiku. */
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    /* Zdjęcia usterek z magazynu tego samego projektu Supabase. */
+    `img-src 'self' data: blob:${files}`,
     "font-src 'self' data:",
     `connect-src 'self'${api}`,
     "object-src 'none'",

@@ -463,3 +463,22 @@ dialog.sheet:not([open])::backdrop {
     animation: fade-in 120ms ease-out;
   }
 }
+
+/* Zdjęcie usterki na cały ekran. */
+.lightbox {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: white;
+}
+.lightbox::backdrop {
+  background: oklch(0.12 0.015 165 / 0.94);
+}
+.lightbox[open],
+.lightbox[open]::backdrop {
+  animation: fade-in 140ms ease-out;
+}

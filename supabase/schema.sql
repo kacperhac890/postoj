@@ -478,6 +478,15 @@ create table if not exists public.postoj_issue_messages (
   body        text not null check (char_length(btrim(body)) between 1 and 2000),
   created_at  timestamptz not null default now()
 );
+-- Zdjęcia przy wiadomości: ścieżki plików w magazynie postoj-usterki
+-- (właściciel floty/zgłoszenie/plik.jpg). Wiadomość może mieć samo zdjęcie bez tekstu.
+alter table public.postoj_issue_messages add column if not exists photos text[] not null default '{}';
+alter table public.postoj_issue_messages drop constraint if exists postoj_issue_messages_body_check;
+alter table public.postoj_issue_messages add constraint postoj_issue_messages_body_check
+  check (char_length(body) <= 2000 and (char_length(btrim(body)) >= 1 or cardinality(photos) > 0));
+alter table public.postoj_issue_messages drop constraint if exists postoj_issue_messages_photos_check;
+alter table public.postoj_issue_messages add constraint postoj_issue_messages_photos_check
+  check (cardinality(photos) <= 4);
 create index if not exists postoj_issue_messages_issue on public.postoj_issue_messages (issue_id, created_at);
 create index if not exists postoj_issue_messages_author on public.postoj_issue_messages (author, created_at);
 
@@ -553,6 +562,14 @@ begin
   new.owner := iss.owner;
   new.author := auth.uid();
   new.body := btrim(new.body);
+  -- Tylko pliki z folderu tego zgłoszenia, nie cudze ani dowolny tekst.
+  if exists (
+    select 1 from unnest(new.photos) as p
+    where p is null
+       or p !~ ('^' || iss.owner::text || '/' || new.issue_id::text || '/[0-9a-f-]{36}[.]jpg$')
+  ) then
+    raise exception 'Nieprawidłowe zdjęcie w wiadomości.' using errcode = '22023';
+  end if;
   new.created_at := now();
   if iss.owner = auth.uid() and public.postoj_is_admin() then
     new.author_role := 'admin';
@@ -674,3 +691,71 @@ begin
   end if;
 end;
 $$;
+
+-- ------------------------------------------------------------------
+-- Zdjęcia usterek (Supabase Storage)
+-- ------------------------------------------------------------------
+-- Prywatny magazyn: pliku nie da się otworzyć samym adresem. Aplikacja
+-- zmniejsza zdjęcia przed wysłaniem, stąd limit 3 MB i tylko JPEG.
+-- Ścieżka: właściciel floty / zgłoszenie / plik.jpg.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('postoj-usterki', 'postoj-usterki', false, 3145728, array['image/jpeg'])
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+-- Czy zalogowany może dodać taki plik: własne zgłoszenie (kierowca) albo
+-- zgłoszenie z własnej floty (szef), poprawna nazwa i limity liczby plików.
+create or replace function public.postoj_photo_upload_ok(p_name text)
+returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  part text[] := string_to_array(p_name, '/');
+  iss record;
+begin
+  if p_name is null or p_name !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.]jpg$' then
+    return false;
+  end if;
+  select i.owner, i.driver_id into iss from public.postoj_issues i
+  where i.id::text = part[2] and i.owner::text = part[1];
+  if not found then return false; end if;
+  if not ((iss.owner = auth.uid() and public.postoj_is_admin())
+          or exists (select 1 from public.postoj_my_driver() m
+                     where m.owner = iss.owner and m.id = iss.driver_id)) then
+    return false;
+  end if;
+  return (select count(*) from storage.objects o
+          where o.bucket_id = 'postoj-usterki' and o.name like part[1] || '/' || part[2] || '/%') < 200
+     and (select count(*) from storage.objects o
+          where o.bucket_id = 'postoj-usterki' and o.owner_id = auth.uid()::text
+            and o.created_at > now() - interval '1 hour') < 60;
+end;
+$$;
+revoke execute on function public.postoj_photo_upload_ok(text) from public, anon;
+grant execute on function public.postoj_photo_upload_ok(text) to authenticated;
+
+drop policy if exists "postoj usterki read" on storage.objects;
+drop policy if exists "postoj usterki upload" on storage.objects;
+drop policy if exists "postoj usterki delete" on storage.objects;
+-- Odczyt: szef całą swoją flotę, kierowca zdjęcia z własnych zgłoszeń
+-- (podzapytanie działa z jego prawami odczytu zgłoszeń).
+create policy "postoj usterki read" on storage.objects for select to authenticated
+  using (bucket_id = 'postoj-usterki' and (
+    ((storage.foldername(name))[1] = (select auth.uid())::text and (select public.postoj_is_admin()))
+    or exists (select 1 from public.postoj_issues i
+               where i.id::text = (storage.foldername(objects.name))[2]
+                 and i.owner::text = (storage.foldername(objects.name))[1])));
+create policy "postoj usterki upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'postoj-usterki' and public.postoj_photo_upload_ok(name));
+-- Usuwanie: szef w swojej flocie, a autor tylko plik, który nie trafił do
+-- żadnej wiadomości (sprzątanie po nieudanym wysłaniu).
+create policy "postoj usterki delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'postoj-usterki' and (
+    ((storage.foldername(name))[1] = (select auth.uid())::text and (select public.postoj_is_admin()))
+    or (owner_id = (select auth.uid())::text
+        and not exists (select 1 from public.postoj_issue_messages m
+                        where m.issue_id::text = (storage.foldername(objects.name))[2]
+                          and objects.name = any (m.photos)))));

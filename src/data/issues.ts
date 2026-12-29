@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useFleet } from "../store/useFleet";
-import { describeError, supabase } from "./cloud";
+import { describeError, photoStore, supabase } from "./cloud";
+import { toDataUrl } from "./photos";
 import { useSession } from "./session";
 
 /* Usterki aut: zgłoszenie kierowcy i rozmowa z szefem floty.
@@ -32,6 +33,8 @@ export interface Message {
   authorRole: Side;
   authorName: string;
   body: string;
+  /** Zdjęcia: ścieżki w magazynie, a bez konta same obrazy (data:). */
+  photos: string[];
   createdAt: string;
   mine: boolean;
 }
@@ -59,7 +62,7 @@ export const useIssues = create<IssuesState>(() => ({
   reads: {},
 }));
 
-const isCloudMode = () => useSession.getState().mode === "cloud" && Boolean(supabase);
+export const isCloudMode = () => useSession.getState().mode === "cloud" && Boolean(supabase);
 
 /** Czy w rozmowie jest coś nowego od drugiej strony. */
 export function isUnread(issue: Issue, reads: Record<string, string>, side: Side) {
@@ -96,7 +99,7 @@ function readLocal(): LocalData {
       const d = JSON.parse(raw) as Partial<LocalData>;
       return {
         issues: Array.isArray(d.issues) ? d.issues : [],
-        messages: Array.isArray(d.messages) ? d.messages : [],
+        messages: Array.isArray(d.messages) ? d.messages.map((m) => ({ ...m, photos: m.photos ?? [] })) : [],
         reads: d.reads && typeof d.reads === "object" ? d.reads : {},
         seeded: Boolean(d.seeded),
       };
@@ -107,11 +110,13 @@ function readLocal(): LocalData {
   return { issues: [], messages: [], reads: {}, seeded: false };
 }
 
-function writeLocal(d: LocalData) {
+function writeLocal(d: LocalData): boolean {
   try {
     localStorage.setItem(LOCAL_KEY, JSON.stringify(d));
+    return true;
   } catch {
     /* Prywatne okno: zgłoszenia zostają do odświeżenia strony. */
+    return false;
   }
 }
 
@@ -158,6 +163,7 @@ function demoIssues(): Pick<LocalData, "issues" | "messages"> {
     authorRole: side,
     authorName: name,
     body,
+    photos: [],
     createdAt: ago(minutes),
     mine: side === "admin",
   });
@@ -190,9 +196,11 @@ function publishLocal(d: LocalData) {
   useIssues.setState({ ready: true, error: null, issues, messages, reads: d.reads });
 }
 
-function mutateLocal(fn: (d: LocalData) => LocalData) {
+function mutateLocal(fn: (d: LocalData) => LocalData, withPhotos = false) {
   const d = fn(readLocal());
-  writeLocal(d);
+  /* Pamięć przeglądarki ma kilka MB. Pełna: mówimy o tym, zamiast zgubić zdjęcia po odświeżeniu. */
+  if (!writeLocal(d) && withPhotos)
+    throw new Error("Zdjęcia nie mieszczą się w pamięci tej przeglądarki. Zaloguj się albo wyślij mniej zdjęć.");
   publishLocal(d);
 }
 
@@ -220,11 +228,13 @@ type MessageRow = {
   author_role: Side;
   author_name: string;
   body: string;
+  photos?: string[] | null;
   created_at: string;
 };
 
 const ISSUE_COLS = "id, vehicle_id, driver_id, title, urgent, status, created_at, last_message_at, last_author, resolved_at";
-const MESSAGE_COLS = "id, issue_id, author, author_role, author_name, body, created_at";
+/* Wszystkie kolumny: rozmowa działa też na bazie, która nie ma jeszcze kolumny ze zdjęciami. */
+const MESSAGE_COLS = "*";
 
 const toIssue = (r: IssueRow): Issue => ({
   id: r.id,
@@ -245,6 +255,7 @@ const toMessage = (r: MessageRow): Message => ({
   authorRole: r.author_role,
   authorName: r.author_name,
   body: r.body,
+  photos: r.photos ?? [],
   createdAt: r.created_at,
   mine: r.author !== null && r.author === useSession.getState().user?.id,
 });
@@ -302,15 +313,18 @@ export interface NewIssue {
   title: string;
   body: string;
   urgent: boolean;
+  photos: Blob[];
 }
 
-/** Zgłoszenie z pierwszą wiadomością. Zwraca identyfikator zgłoszenia. */
-export async function createIssue(input: NewIssue): Promise<string> {
+/** Zgłoszenie z pierwszą wiadomością. Gdy zdjęcia nie przejdą, zgłoszenie idzie
+    bez nich (photoError): auto, które stoi, jest ważniejsze niż zdjęcie. */
+export async function createIssue(input: NewIssue): Promise<{ id: string; photoError: string | null }> {
   const title = input.title.trim();
   const body = input.body.trim();
   if (!isCloudMode()) {
     const id = newId();
     const now = new Date().toISOString();
+    const photos = await Promise.all(input.photos.map(toDataUrl));
     mutateLocal((d) => ({
       ...d,
       issues: [
@@ -330,11 +344,11 @@ export async function createIssue(input: NewIssue): Promise<string> {
       ],
       messages: [
         ...d.messages,
-        { id: newId(), issueId: id, authorRole: "admin", authorName: "Szef floty", body, createdAt: now, mine: true },
+        { id: newId(), issueId: id, authorRole: "admin", authorName: "Szef floty", body, photos, createdAt: now, mine: true },
       ],
       reads: { ...d.reads, [id]: now },
-    }));
-    return id;
+    }), photos.length > 0);
+    return { id, photoError: null };
   }
   const owner = useSession.getState().fleetOwner;
   if (!owner) throw new Error("Konto nie jest przypisane do żadnej floty.");
@@ -346,28 +360,50 @@ export async function createIssue(input: NewIssue): Promise<string> {
   if (error) throw error;
   const issue = toIssue(data as IssueRow);
   useIssues.setState((s) => ({ issues: [issue, ...s.issues.filter((i) => i.id !== issue.id)] }));
-  await sendMessage(issue.id, body);
-  return issue.id;
+  if (input.photos.length === 0) {
+    await sendMessage(issue.id, body);
+    return { id: issue.id, photoError: null };
+  }
+  try {
+    await sendMessage(issue.id, body, input.photos);
+    return { id: issue.id, photoError: null };
+  } catch (err) {
+    await sendMessage(issue.id, body);
+    return { id: issue.id, photoError: describeError(err) };
+  }
 }
 
-export async function sendMessage(issueId: string, text: string) {
+export async function sendMessage(issueId: string, text: string, blobs: Blob[] = []) {
   const body = text.trim();
-  if (!body) return;
+  if (!body && blobs.length === 0) return;
   if (!isCloudMode()) {
     const now = new Date().toISOString();
+    const photos = await Promise.all(blobs.map(toDataUrl));
     mutateLocal((d) => ({
       ...d,
       issues: d.issues.map((i) => (i.id === issueId ? { ...i, lastMessageAt: now, lastAuthor: "admin" } : i)),
       messages: [
         ...d.messages,
-        { id: newId(), issueId, authorRole: "admin", authorName: "Szef floty", body, createdAt: now, mine: true },
+        { id: newId(), issueId, authorRole: "admin", authorName: "Szef floty", body, photos, createdAt: now, mine: true },
       ],
       reads: { ...d.reads, [issueId]: now },
-    }));
+    }), photos.length > 0);
     return;
   }
-  const { data, error } = await db().from("postoj_issue_messages").insert({ issue_id: issueId, body }).select(MESSAGE_COLS).single();
-  if (error) throw error;
+  const owner = useSession.getState().fleetOwner;
+  if (blobs.length > 0 && !owner) throw new Error("Konto nie jest przypisane do żadnej floty.");
+  const photos = blobs.length > 0 ? await photoStore.upload(owner!, issueId, blobs) : [];
+  const { data, error } = await db()
+    .from("postoj_issue_messages")
+    .insert(photos.length > 0 ? { issue_id: issueId, body, photos } : { issue_id: issueId, body })
+    .select(MESSAGE_COLS)
+    .single();
+  if (error) {
+    /* Kod błędu = baza odrzuciła wiadomość. Bez kodu urwało się połączenie
+       i wiadomość mogła się zapisać, więc jej zdjęć nie ruszamy. */
+    if (photos.length > 0 && error.code) await photoStore.remove(photos);
+    throw error;
+  }
   addMessage(toMessage(data as MessageRow));
   /* Stan zgłoszenia (np. ponowne otwarcie po odpowiedzi kierowcy) zmienia baza. */
   void refreshIssue(issueId);
@@ -426,8 +462,10 @@ export async function deleteIssue(issueId: string) {
     }));
     return;
   }
+  const photos = await photoStore.pathsOf({ issueId });
   const { error } = await db().from("postoj_issues").delete().eq("id", issueId);
   if (error) throw error;
+  if (photos.length > 0) void photoStore.remove(photos);
   useIssues.setState((s) => ({ issues: s.issues.filter((i) => i.id !== issueId) }));
 }
 
@@ -483,5 +521,6 @@ export function stopIssuesLive() {
   channel = null;
   if (timer !== null) window.clearInterval(timer);
   timer = null;
+  photoStore.forget();
   useIssues.setState({ ready: false, error: null, issues: [], messages: {}, reads: {} });
 }

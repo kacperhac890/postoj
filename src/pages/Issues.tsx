@@ -33,6 +33,8 @@ import { Sheet } from "../ui/Sheet";
 import { toast } from "../ui/Toast";
 import { Badge, Button, Empty, Field, PageHeader, Panel, Plate, Segmented, Select, TextInput, Toggle, cn } from "../ui/kit";
 import { Spinner } from "../ui/motion";
+import { PhotoButton, PhotoGrid, PhotoTray, usePhotoPicker } from "../ui/Photos";
+import { MAX_PHOTOS } from "../data/photos";
 
 /* Usterki: lista zgłoszeń i rozmowa przy każdym z nich.
    Komputer: lista i rozmowa obok siebie. Telefon: lista albo rozmowa. */
@@ -266,6 +268,8 @@ function Thread({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
+  const picker = usePhotoPicker();
+  const canSend = (text.trim() !== "" || picker.photos.length > 0) && picker.pending === 0 && !sending;
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -290,15 +294,20 @@ function Thread({
 
   async function send() {
     const body = text.trim();
-    if (!body || sending) return;
+    if (!canSend) return;
     if (body.length > 2000) {
       toast.error("Wiadomość może mieć najwyżej 2000 znaków.");
       return;
     }
     setSending(true);
     try {
-      await sendMessage(issue.id, body);
+      await sendMessage(
+        issue.id,
+        body,
+        picker.photos.map((p) => p.blob),
+      );
       setText("");
+      picker.clear();
       input.current?.focus();
     } catch (err) {
       toast.error(describeError(err));
@@ -437,9 +446,16 @@ function Thread({
             Szef oznaczył usterkę jako naprawioną. Jeśli problem wrócił, napisz, a zgłoszenie otworzy się ponownie.
           </p>
         ) : null}
+        {picker.photos.length + picker.pending > 0 ? (
+          <div className="px-1 pt-1 pb-3">
+            <PhotoTray picker={picker} disabled={sending} />
+          </div>
+        ) : null}
         <div className="flex items-end gap-2">
+          <PhotoButton picker={picker} disabled={sending} />
           <textarea
             ref={input}
+            onPaste={picker.onPaste}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
@@ -449,9 +465,9 @@ function Thread({
             aria-label="Wiadomość"
             className="min-h-10 w-full resize-none rounded-control border border-line-strong bg-surface px-3 py-2 text-base text-ink outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-3 focus:border-green focus:shadow-[0_0_0_3px_var(--color-green-soft)] md:text-[0.9375rem]"
           />
-          <Button variant="primary" onClick={() => void send()} disabled={!text.trim() || sending} aria-label="Wyślij">
+          <Button variant="primary" onClick={() => void send()} disabled={!canSend} aria-label="Wyślij">
             {sending ? <Spinner /> : <PaperPlaneRight size={17} weight="fill" />}
-            <span className="max-sm:hidden">Wyślij</span>
+            <span className="max-sm:hidden lg:max-xl:hidden">Wyślij</span>
           </Button>
         </div>
       </footer>
@@ -469,24 +485,34 @@ function groupByDay(list: Message[]): Array<[string, Message[]]> {
 }
 
 function Bubble({ m, first }: { m: Message; first: boolean }) {
+  const author = m.mine ? "Ty" : m.authorName || (m.authorRole === "admin" ? "Szef floty" : "Kierowca");
   return (
     <div className={cn("flex flex-col", m.mine ? "items-end" : "items-start", first ? "mt-3" : "mt-1")}>
       {first ? (
         <span className="mb-1 px-1 text-[0.6875rem] font-medium text-ink-3">
-          {m.mine ? "Ty" : m.authorName || (m.authorRole === "admin" ? "Szef floty" : "Kierowca")}
+          {author}
         </span>
       ) : null}
-      <div
-        className={cn(
-          "max-w-[min(34rem,85%)] rounded-[14px] px-3.5 py-2 text-[0.9375rem] leading-snug break-words whitespace-pre-wrap",
-          m.mine ? "rounded-br-[4px] bg-green text-on-green" : "rounded-bl-[4px] bg-sunken text-ink",
-        )}
-      >
-        {m.body}
-        <span className={cn("num ml-2 inline-block translate-y-px text-[0.6875rem]", m.mine ? "text-on-green/75" : "text-ink-3")}>
-          {time.format(new Date(m.createdAt))}
-        </span>
-      </div>
+      {m.photos.length > 0 ? (
+        <div className={cn("max-w-full", m.body && "mb-1")}>
+          <PhotoGrid photos={m.photos} from={author} />
+        </div>
+      ) : null}
+      {!m.body ? (
+        <span className="num mt-1 px-1 text-[0.6875rem] text-ink-3">{time.format(new Date(m.createdAt))}</span>
+      ) : (
+        <div
+          className={cn(
+            "max-w-[min(34rem,85%)] rounded-[14px] px-3.5 py-2 text-[0.9375rem] leading-snug break-words whitespace-pre-wrap",
+            m.mine ? "rounded-br-[4px] bg-green text-on-green" : "rounded-bl-[4px] bg-sunken text-ink",
+          )}
+        >
+          {m.body}
+          <span className={cn("num ml-2 inline-block translate-y-px text-[0.6875rem]", m.mine ? "text-on-green/75" : "text-ink-3")}>
+            {time.format(new Date(m.createdAt))}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -510,10 +536,20 @@ function NewIssueSheet({
   const [urgent, setUrgent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const picker = usePhotoPicker();
+  const clearPhotos = picker.clear;
+  const started = useRef(false);
 
-  /* Kierowca: domyślnie auto, na którym jeździ dziś albo najczęściej w tym tygodniu. */
+  /* Kierowca: domyślnie auto, na którym jeździ dziś albo najczęściej w tym tygodniu.
+     Tylko raz po otwarciu: powrót z aparatu odświeża dane floty, a wpisany
+     tekst i zdjęcia mają zostać. */
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      started.current = false;
+      return;
+    }
+    if (started.current || vehicles.length === 0) return;
+    started.current = true;
     const today = toIso(new Date());
     const todayCar = meId ? schedule.find((a) => a.driverId === meId && a.date === today)?.vehicleId : undefined;
     const weekCar = meId ? mainVehicle(schedule, currentWeek(), meId) : null;
@@ -522,17 +558,26 @@ function NewIssueSheet({
     setBody("");
     setUrgent(false);
     setProblem(null);
-  }, [open, meId, schedule, vehicles]);
+    clearPhotos();
+  }, [open, meId, schedule, vehicles, clearPhotos]);
 
   async function submit() {
     if (!vehicleId) return setProblem("Wybierz auto.");
     if (title.trim().length < 3) return setProblem("Napisz krótko, co się dzieje (co najmniej 3 znaki).");
     if (!body.trim()) return setProblem("Opisz usterkę: kiedy się zaczęło i co dokładnie się dzieje.");
+    if (picker.pending > 0) return setProblem("Chwila, przygotowuję zdjęcia.");
     setSaving(true);
     setProblem(null);
     try {
-      const id = await createIssue({ vehicleId, title, body, urgent });
-      toast.ok("Zgłoszenie wysłane do szefa floty.");
+      const { id, photoError } = await createIssue({
+        vehicleId,
+        title,
+        body,
+        urgent,
+        photos: picker.photos.map((p) => p.blob),
+      });
+      if (photoError) toast.error(`Zgłoszenie wysłane, ale bez zdjęć. ${photoError}`);
+      else toast.ok("Zgłoszenie wysłane do szefa floty.");
       onCreated(id);
     } catch (err) {
       setProblem(describeError(err));
@@ -584,12 +629,25 @@ function NewIssueSheet({
           <textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
+            onPaste={picker.onPaste}
             rows={5}
             maxLength={2000}
             className="w-full resize-y rounded-control border border-line-strong bg-surface px-3 py-2 text-base text-ink outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-3 focus:border-green focus:shadow-[0_0_0_3px_var(--color-green-soft)] md:text-[0.9375rem]"
             placeholder="Opisz, co się dzieje z autem"
           />
         </Field>
+        <div>
+          <span className="mb-1.5 block text-[0.8125rem] font-medium text-ink-2">Zdjęcia</span>
+          {picker.photos.length + picker.pending > 0 ? (
+            <div className="pt-1 pb-3">
+              <PhotoTray picker={picker} disabled={saving} />
+            </div>
+          ) : null}
+          <PhotoButton picker={picker} disabled={saving} label={picker.photos.length > 0 ? "Dodaj kolejne" : "Dodaj zdjęcia"} />
+          <p className="mt-1.5 text-[0.75rem] leading-snug text-ink-3">
+            Najwyżej {MAX_PHOTOS}. Pokaż uszkodzenie z bliska i z daleka albo kontrolkę na desce.
+          </p>
+        </div>
         <Toggle
           checked={urgent}
           onChange={setUrgent}

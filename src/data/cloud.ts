@@ -131,6 +131,9 @@ export function describeError(err: unknown): string {
     return "Za dużo prób w krótkim czasie. Odczekaj chwilę.";
   if ((m.includes("column") && (m.includes("does not exist") || m.includes("could not find"))) || m.includes("schema cache"))
     return "Baza wymaga aktualizacji. Uruchom ponownie plik supabase/schema.sql w Supabase (SQL Editor).";
+  if (m.includes("bucket not found"))
+    return "Zdjęcia wymagają aktualizacji bazy. Uruchom ponownie plik supabase/schema.sql w Supabase (SQL Editor).";
+  if (m.includes("exceeded the maximum allowed size")) return "Zdjęcie jest za duże. Spróbuj z innym.";
   if (m.includes("relation") && m.includes("does not exist"))
     return "W bazie brakuje tabel. Uruchom plik supabase/schema.sql w Supabase.";
   if (m.includes("jwt") || m.includes("not authenticated"))
@@ -142,6 +145,89 @@ export function describeError(err: unknown): string {
     return "Brak uprawnień do tej zmiany. Zaloguj się ponownie albo poproś szefa floty.";
   return raw || "Coś poszło nie tak.";
 }
+
+/* ------------------------------------------------------------------
+   Zdjęcia usterek: prywatny magazyn, adresy ważne przez godzinę
+   ------------------------------------------------------------------ */
+
+const PHOTO_BUCKET = "postoj-usterki";
+const URL_SECONDS = 3600;
+const urlCache = new Map<string, { url: string; until: number }>();
+let urlQueue = new Map<string, Array<(url: string | null) => void>>();
+
+async function flushUrlQueue() {
+  const batch = urlQueue;
+  urlQueue = new Map();
+  const found = new Map<string, string>();
+  try {
+    const { data } = await db().storage.from(PHOTO_BUCKET).createSignedUrls([...batch.keys()], URL_SECONDS);
+    for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) found.set(d.path, d.signedUrl);
+  } catch {
+    /* Bez adresu miejsce po zdjęciu pokazuje, że się nie wczytało. */
+  }
+  /* Kilka minut zapasu, żeby adres nie wygasł w trakcie wczytywania. */
+  const until = Date.now() + (URL_SECONDS - 300) * 1000;
+  for (const [path, waiting] of batch) {
+    const url = found.get(path) ?? null;
+    if (url) urlCache.set(path, { url, until });
+    for (const resolve of waiting) resolve(url);
+  }
+}
+
+export const photoStore = {
+  /** Wysyła zdjęcia do folderu zgłoszenia. Gdy jedno się nie uda, usuwa pozostałe. */
+  async upload(owner: string, issueId: string, blobs: Blob[]): Promise<string[]> {
+    const done: string[] = [];
+    try {
+      for (const blob of blobs) {
+        const path = `${owner}/${issueId}/${crypto.randomUUID()}.jpg`;
+        const { error } = await db()
+          .storage.from(PHOTO_BUCKET)
+          .upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
+        if (error) throw error;
+        done.push(path);
+      }
+      return done;
+    } catch (err) {
+      await photoStore.remove(done);
+      throw err;
+    }
+  },
+  /** Sprzątanie plików. Niepowodzenie nie przerywa głównej czynności. */
+  async remove(paths: string[]) {
+    try {
+      for (let i = 0; i < paths.length; i += 500)
+        await db().storage.from(PHOTO_BUCKET).remove(paths.slice(i, i + 500));
+    } catch {
+      /* Plik zostaje w prywatnym magazynie, nikt poza szefem floty go nie zobaczy. */
+    }
+    for (const p of paths) urlCache.delete(p);
+  },
+  /** Adres zdjęcia. Prośby z jednej chwili (cała rozmowa) idą jednym zapytaniem. */
+  url(path: string, fresh = false): Promise<string | null> {
+    const hit = urlCache.get(path);
+    if (!fresh && hit && hit.until > Date.now()) return Promise.resolve(hit.url);
+    return new Promise((resolve) => {
+      if (urlQueue.size === 0) window.setTimeout(() => void flushUrlQueue(), 0);
+      urlQueue.set(path, [...(urlQueue.get(path) ?? []), resolve]);
+    });
+  },
+  /** Zdjęcia, które znikną razem ze zgłoszeniem, autem albo całą flotą. */
+  async pathsOf(where: { issueId?: string; vehicleId?: string }): Promise<string[]> {
+    let q = db()
+      .from("postoj_issue_messages")
+      .select("photos, postoj_issues!inner(vehicle_id)")
+      .eq("owner", await uid())
+      .neq("photos", "{}");
+    if (where.issueId) q = q.eq("issue_id", where.issueId);
+    if (where.vehicleId) q = q.eq("postoj_issues.vehicle_id", where.vehicleId);
+    const { data } = await q.limit(1000);
+    return ((data ?? []) as unknown as Array<{ photos: string[] }>).flatMap((r) => r.photos);
+  },
+  forget() {
+    urlCache.clear();
+  },
+};
 
 async function selectAll(table: string, order: string[] = ["created_at", "id"]): Promise<Row[]> {
   /* PostgREST oddaje domyślnie najwyżej 1000 wierszy, więc czytamy stronami.
@@ -289,7 +375,11 @@ export const api = {
   },
   async deleteVehicle(id: string) {
     /* Kierowców odpina klucz obcy (on delete set null). */
-    return db().from(T.vehicles).delete().eq("id", id);
+    const photos = await photoStore.pathsOf({ vehicleId: id });
+    const res = await db().from(T.vehicles).delete().eq("id", id);
+    /* Usterki auta usuwa klucz obcy, ich zdjęcia musimy usunąć sami. */
+    if (!res.error && photos.length > 0) await photoStore.remove(photos);
+    return res;
   },
   async upsertDriver(d: Driver) {
     return db().from(T.drivers).upsert(await withOwner([driverToRow(d)]), { onConflict: "owner,id" });
@@ -369,10 +459,12 @@ export const api = {
   async replaceAll(data: FleetData, params: Params, scenario: Scenario, demo: boolean) {
     const owner = await uid();
     const c = db();
+    const photos = await photoStore.pathsOf({});
     for (const table of [T.schedule, T.entries, T.drivers, T.vehicles]) {
       const { error } = await c.from(table).delete().eq("owner", owner);
       if (error) throw error;
     }
+    if (photos.length > 0) await photoStore.remove(photos);
     const chunks = <X,>(list: X[], size = 500) =>
       Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
     const insert = async (table: string, rows: Row[]) => {
