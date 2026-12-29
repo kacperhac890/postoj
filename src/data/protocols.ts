@@ -19,9 +19,11 @@ interface ProtocolsState {
   list: Protocol[];
   /** W bazie są jeszcze starsze protokoły. */
   more: boolean;
+  /** Ostatni przebieg każdego auta z bazy (konto szefa floty). */
+  mileage: Record<string, { km: number; at: string }>;
 }
 
-const empty: ProtocolsState = { ready: false, error: null, list: [], more: false };
+const empty: ProtocolsState = { ready: false, error: null, list: [], more: false, mileage: {} };
 export const useProtocols = create<ProtocolsState>(() => empty);
 
 const PAGE = 100;
@@ -37,6 +39,7 @@ type Row = {
   created_by: string | null;
   kind: ProtocolKind;
   vehicle_id: string | null;
+  driver_id?: string | null;
   plate: string;
   driver_name: string;
   mileage: number;
@@ -56,6 +59,7 @@ const fromRow = (r: Row): Protocol => ({
   kind: r.kind,
   vehicleId: r.vehicle_id,
   plate: r.plate,
+  driverId: r.driver_id ?? null,
   driverName: r.driver_name,
   mileage: r.mileage,
   equipment: r.equipment,
@@ -119,6 +123,27 @@ export async function loadProtocols() {
   } catch (err) {
     useProtocols.setState({ ready: true, error: describeError(err) });
   }
+  if (useSession.getState().role === "admin") await loadMileage(user);
+}
+
+async function loadMileage(user: string | undefined) {
+  const { data } = await db().from("postoj_car_mileage").select("vehicle_id, mileage, created_at");
+  if (!data || useSession.getState().user?.id !== user) return;
+  const rows = data as Array<{ vehicle_id: string; mileage: number; created_at: string }>;
+  useProtocols.setState({
+    mileage: Object.fromEntries(rows.map((r) => [r.vehicle_id, { km: r.mileage, at: new Date(r.created_at).toISOString() }])),
+  });
+}
+
+/** Protokoły jednego auta, do porównania. */
+export async function loadCarProtocols(p: Protocol): Promise<Protocol[]> {
+  if (!isCloudMode()) return readLocal();
+  const query = db().from("postoj_protocols").select("*");
+  const { data, error } = await (p.vehicleId ? query.eq("vehicle_id", p.vehicleId) : query.eq("plate", p.plate))
+    .order("created_at", { ascending: false })
+    .limit(PAGE);
+  if (error) throw error;
+  return (data as Row[]).map(fromRow);
 }
 
 export async function loadOlderProtocols() {
@@ -141,7 +166,7 @@ export async function loadOlderProtocols() {
 
 /** Protokół otwarty z linku, którego nie ma jeszcze na liście. */
 export async function loadProtocol(id: string): Promise<Protocol | null> {
-  if (!isCloudMode()) return null;
+  if (!isCloudMode()) return readLocal().find((p) => p.id === id) ?? null;
   const { data, error } = await db().from("postoj_protocols").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
   return data ? fromRow(data as Row) : null;

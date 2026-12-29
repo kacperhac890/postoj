@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { CaretLeft, CheckCircle, ClipboardText, DownloadSimple, FolderSimple, PencilSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
+import { ArrowsLeftRight, CaretLeft, CheckCircle, ClipboardText, DownloadSimple, FolderSimple, PencilSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
 import { num, plural, toIso } from "../domain/format";
 import { EQUIPMENT, KIND_LABEL, corrections, missingEquipment, previousProtocol, slotLabel } from "../domain/protocol";
+import { sameCar } from "../domain/compare";
 import type { Protocol } from "../domain/protocol";
 import { describeError, protocolPhotos } from "../data/cloud";
 import { deleteProtocol, downloadFolder, loadOlderProtocols, loadProtocol, loadProtocols, protocolTitle, useProtocols } from "../data/protocols";
+import { useMissingProtocols } from "../data/missing";
 import { useSession } from "../data/session";
 import { EditProtocol } from "../ui/EditProtocol";
+import { MissingList } from "../ui/MissingProtocols";
 import { Lightbox, Photo } from "../ui/Photos";
 import { toast } from "../ui/Toast";
 import { Badge, Button, Empty, PageHeader, Panel, Plate, Row, Select, cn } from "../ui/kit";
@@ -33,6 +36,7 @@ export function Protocols() {
   const navigate = useNavigate();
   const admin = useSession((s) => s.role) === "admin";
   const { ready, error, list, more } = useProtocols();
+  const missing = useMissingProtocols();
   const [plate, setPlate] = useState("");
   const [older, setOlder] = useState(false);
   /* Protokół z linku, starszy niż wczytana lista. */
@@ -104,6 +108,7 @@ export function Protocols() {
         >
           {start}
         </PageHeader>
+        <MissingList list={missing} admin={admin} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
@@ -157,6 +162,7 @@ export function Protocols() {
               key={current.id}
               p={current}
               previous={previousProtocol(list, current)}
+              comparable={more || list.some((q) => q.id !== current.id && sameCar(q, current))}
               admin={admin}
               onSaved={setSingle}
               onGone={() => navigate("/protokoly", { replace: true })}
@@ -221,12 +227,15 @@ function ProtocolRow({ p, index, active, who }: { p: Protocol; index: number; ac
 function Details({
   p,
   previous,
+  comparable,
   admin,
   onSaved,
   onGone,
 }: {
   p: Protocol;
   previous: Protocol | null;
+  /** Jest (albo może być) drugi protokół tego auta. */
+  comparable: boolean;
   admin: boolean;
   onSaved: (p: Protocol) => void;
   onGone: () => void;
@@ -306,6 +315,15 @@ function Details({
             />
           ) : null}
         </div>
+        {comparable ? (
+          <Link
+            to={`/protokoly/${p.id}/porownaj`}
+            className="press mt-3 inline-flex h-10 items-center gap-2 rounded-control border border-line-strong bg-surface px-4 text-[0.9375rem] font-medium text-ink hover:bg-sunken"
+          >
+            <ArrowsLeftRight size={17} />
+            Porównaj z innym protokołem
+          </Link>
+        ) : null}
         {p.note ? <p className="mt-3 rounded-control bg-sunken px-3 py-2.5 text-[0.875rem] whitespace-pre-wrap text-ink">{p.note}</p> : null}
         {p.editedAt ? (
           <div className="mt-3 text-[0.8125rem] leading-relaxed text-ink-2">

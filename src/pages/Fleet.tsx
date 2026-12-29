@@ -1,16 +1,20 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Car, Check, Plus } from "@phosphor-icons/react";
 import { vehicleMonthlyNet } from "../domain/engine";
 import { daysUntil, plural, shortDate, toIso, zl } from "../domain/format";
 import { MODE_LABEL, PREP_STEPS, STATUS_LABEL } from "../domain/labels";
 import { inWeek } from "../domain/schedule";
+import { mileageOf, serviceStates } from "../domain/service";
+import type { ServiceState } from "../domain/service";
 import { currentWeek, weekNumber } from "../domain/week";
 import { useSession } from "../data/session";
 import { useIssues } from "../data/issues";
+import { loadProtocols, useProtocols } from "../data/protocols";
 import type { Mode, Vehicle, VehicleStatus } from "../domain/types";
 import { newId, useFleet } from "../store/useFleet";
 import { ListToolbar, NoMatches, fold } from "../ui/Filters";
+import { ServiceEditor, leftText, serviceTone } from "../ui/ServiceEditor";
 import { Sheet, useRetained } from "../ui/Sheet";
 import { useOpenFromUrl } from "../ui/useOpenFromUrl";
 import { toast } from "../ui/Toast";
@@ -45,6 +49,9 @@ const blank = (): Vehicle => {
     inspectionDue: toIso(nextYear),
     insuranceDue: toIso(nextYear),
     prep: { inspection: false, registration: false, marking: false, extract: false, meter: false },
+    service: [],
+    odometer: null,
+    odometerAt: "",
   };
 };
 
@@ -68,14 +75,14 @@ export function Deadline({ label, iso }: { label: string; iso: string }) {
 
 type Filter = "all" | "active" | "service" | "idle" | "attention";
 
-/** Auto wymaga uwagi: termin w ciągu 30 dni, nieukończone przygotowanie albo brak kierowcy. */
-function needsAttention(v: Vehicle, hasCrew: boolean) {
+/** Auto wymaga uwagi: termin w ciągu 30 dni, zbliżający się serwis, nieukończone przygotowanie albo brak kierowcy. */
+function needsAttention(v: Vehicle, hasCrew: boolean, service: ServiceState | undefined) {
   const soon = [v.inspectionDue, v.insuranceDue].some((iso) => {
     const d = daysUntil(iso);
     return d !== null && d <= 30;
   });
   const prep = PREP_STEPS.some((s) => !v.prep[s.key]);
-  return soon || prep || (v.status === "active" && !hasCrew);
+  return soon || (service !== undefined && service.level !== "ok") || prep || (v.status === "active" && !hasCrew);
 }
 
 const COLS = "md:grid-cols-[minmax(0,2fr)_minmax(0,0.7fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.6fr)]";
@@ -98,6 +105,14 @@ export function Fleet() {
     return m;
   }, [issues]);
 
+  const protocols = useProtocols((s) => s.list);
+  const latest = useProtocols((s) => s.mileage);
+  /* Najpilniejszy serwis każdego auta według przebiegu. */
+  const serviceOf = useMemo(
+    () => new Map(vehicles.map((v) => [v.id, serviceStates(v, mileageOf(v, protocols, latest[v.id])?.km ?? null)[0]])),
+    [vehicles, protocols, latest],
+  );
+
   const [draft, setDraft] = useState<Vehicle | null>(null);
   const shown = useRetained(draft);
   const isNew = shown ? !vehicles.some((v) => v.id === shown.id) : false;
@@ -109,6 +124,11 @@ export function Fleet() {
   const schedule = useFleet((s) => s.schedule);
   const editable = useSession((s) => s.role) === "admin";
   useOpenFromUrl(vehicles, setDraft, () => setDraft(blank()), editable);
+
+  /* Przebiegi aut pochodzą z protokołów. */
+  useEffect(() => {
+    if (editable) void loadProtocols();
+  }, [editable]);
 
   /* Kto jeździ danym autem w tym tygodniu, według grafiku, od najczęstszego. */
   const crewOf = useMemo(() => {
@@ -132,21 +152,21 @@ export function Fleet() {
     const c = { all: vehicles.length, active: 0, service: 0, idle: 0, attention: 0 };
     for (const v of vehicles) {
       c[v.status] += 1;
-      if (needsAttention(v, crewOf.has(v.id))) c.attention += 1;
+      if (needsAttention(v, crewOf.has(v.id), serviceOf.get(v.id))) c.attention += 1;
     }
     return c;
-  }, [vehicles, crewOf]);
+  }, [vehicles, crewOf, serviceOf]);
 
   const visible = useMemo(() => {
     const q = fold(query);
     return vehicles.filter((v) => {
-      if (filter === "attention" && !needsAttention(v, crewOf.has(v.id))) return false;
+      if (filter === "attention" && !needsAttention(v, crewOf.has(v.id), serviceOf.get(v.id))) return false;
       if (filter !== "all" && filter !== "attention" && v.status !== filter) return false;
       if (!q) return true;
       const hay = fold([v.plate, v.plate.replace(/\s/g, ""), v.model, String(v.year), ...(crewOf.get(v.id) ?? [])].join(" "));
       return hay.includes(q);
     });
-  }, [vehicles, query, filter, crewOf]);
+  }, [vehicles, query, filter, crewOf, serviceOf]);
 
   const rental = vehicles.filter((v) => v.mode === "rental").length;
   const monthly = vehicles.reduce((sum, v) => sum + vehicleMonthlyNet(v, params), 0);
@@ -154,7 +174,12 @@ export function Fleet() {
   function save() {
     if (!draft || !draft.plate.trim()) return;
     const plate = draft.plate.trim().toUpperCase();
-    saveVehicle({ ...draft, plate, model: draft.model.trim() });
+    /* Całkiem pusty wiersz serwisu znika, a nazwana czynność musi mieć kilometry. */
+    const service = draft.service.map((s) => ({ ...s, name: s.name.trim() })).filter((s) => s.name || s.everyKm > 0);
+    const open = service.find((s) => s.everyKm <= 0);
+    if (open) return void toast.error(`Wpisz, co ile kilometrów: ${open.name}. Albo usuń tę czynność.`);
+    for (const s of service) s.name ||= "Serwis";
+    saveVehicle({ ...draft, plate, model: draft.model.trim(), service });
     toast.ok(isNew ? `Dodano auto ${plate}.` : `Zapisano zmiany w ${plate}.`);
     setDraft(null);
   }
@@ -249,6 +274,7 @@ export function Fleet() {
               {visible.map((v, i) => {
                 const crew = crewOf.get(v.id) ?? [];
                 const done = PREP_STEPS.filter((s) => v.prep[s.key]).length;
+                const service = editable ? serviceOf.get(v.id) : undefined;
                 return (
                   <li
                     key={v.id}
@@ -313,6 +339,11 @@ export function Fleet() {
                       <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] md:w-auto">
                         <Deadline label="Przegląd" iso={v.inspectionDue} />
                         <Deadline label="OC" iso={v.insuranceDue} />
+                        {service && service.level !== "ok" ? (
+                          <Badge tone={serviceTone(service)}>
+                            {service.item.name} {leftText(service)}
+                          </Badge>
+                        ) : null}
                         {done < PREP_STEPS.length ? (
                           <Badge tone="amber">
                             Taxi {done}/{PREP_STEPS.length}
@@ -445,6 +476,8 @@ export function Fleet() {
                 />
               </Field>
             </div>
+
+            <ServiceEditor key={shown.id} v={shown} onChange={patch} />
 
             <fieldset>
               <legend className="mb-2 text-[0.8125rem] font-medium text-ink-2">Przygotowanie do taxi</legend>

@@ -112,7 +112,42 @@ Wysyłka kończy się ptaszkiem i powrotem do listy protokołów albo znakiem X 
   wyposażenie i uwagi albo usunąć protokół. Zdjęć nie da się podmienić, a po zmianie auta przechodzą do
   folderu z nową rejestracją. Przy protokole zostaje data poprawki i to, co było wpisane na początku (widzi to
   też kierowca).
+- **Porównanie:** „Porównaj z innym protokołem” pokazuje te same ujęcia obok siebie, różnicę przebiegu
+  i wyposażenie, które zniknęło albo wróciło. Na początek zdanie porównuje się z odbiorem tej samej osoby,
+  a odbiór z poprzednim protokołem auta. Drugi protokół można wybrać z listy (`src/domain/compare.ts`).
+- **Pilnowanie z grafiku:** dwie godziny po początku zmiany bez odbioru albo po końcu bez zdania aplikacja
+  pokazuje brak na pulpicie i nad listą protokołów, przez trzy dni. Domyślnie protokół jest potrzebny, gdy auto
+  zmienia kierowcę; w Ustawieniach można wymagać go na każdej zmianie albo wyłączyć pilnowanie, tam też są
+  godziny początku zmian. Zasady są w `src/domain/expected.ts` i te same w `postoj_missing_protocols` w bazie
+  (stamtąd idą powiadomienia): zmieniaj oba miejsca razem.
 - **Miejsce:** jeden protokół to około 1,5 MB, a darmowy plan Supabase ma 1 GB na pliki.
+
+## Serwis według przebiegu
+
+W karcie auta (Flota) wpisuje się czynności, np. olej co 10 000 km, i przebieg, przy którym były ostatnio
+zrobione. Aktualny przebieg pochodzi z ostatniego protokołu auta albo z ręcznego wpisu, jeśli jest nowszy.
+Od 1000 km przed terminem auto trafia do „Wymaga uwagi” i na pulpit. „Zrobione teraz” zaczyna liczyć od nowa.
+Pliki: `src/domain/service.ts`, `src/ui/ServiceEditor.tsx`.
+
+## Rozliczenie PDF
+
+Przycisk w karcie rozliczenia, u szefa floty i u kierowcy. Na telefonie otwiera udostępnianie (WhatsApp, SMS,
+e-mail), na komputerze zapisuje plik. Kierowca widzi tylko swoje pozycje, bez ZUS pracodawcy, paliwa i marży.
+Pozycje na ekranie kierowcy i w PDF liczy ta sama funkcja (`src/domain/statement.ts`). PDF powstaje
+w przeglądarce, bez biblioteki (`src/domain/pdf.ts`), czcionką Archivo z polskimi znakami (`src/assets`).
+
+## Powiadomienia na telefon
+
+Włącza je każdy sam, na swoim urządzeniu: Ustawienia (u kierowcy: Konto) → Powiadomienia. Na iPhonie trzeba
+najpierw dodać FlotBase do ekranu początkowego i otworzyć z ikony.
+
+- **Szef floty:** nowa usterka, wiadomość kierowcy, protokół kierowcy, brakujące protokoły.
+- **Kierowca:** odpowiedź szefa w usterce, wieczorem jutrzejsza zmiana z numerem auta, brakujący protokół.
+
+Baza wkłada powiadomienie do kolejki i budzi funkcję Edge `postoj-push`, która je szyfruje i wysyła. Klucze
+funkcja tworzy sama przy pierwszym włączeniu i trzyma w zamkniętej tabeli. Co kwadrans `postoj_push_tick`
+(pg_cron) sprawdza jutrzejsze zmiany i braki. Wylogowanie wyłącza powiadomienia na tym urządzeniu.
+Pliki: `src/data/push.ts`, `public/sw.js`, `supabase/functions/postoj-push/index.ts`.
 
 ### Wdrożenie (po każdej zmianie tych plików)
 
@@ -122,8 +157,10 @@ Wysyłka kończy się ptaszkiem i powrotem do listy protokołów albo znakiem X 
 2. Supabase → Edge Functions → `invite-driver` → Code: wklej `supabase/functions/invite-driver/index.ts`,
    Deploy. Pierwszy raz: Deploy a new function → Via Editor, nazwa `invite-driver`. W ustawieniach funkcji
    wyłącz weryfikację JWT („Verify JWT”): funkcja sama sprawdza uprawnienia w bazie.
-3. Authentication → Sign In / Providers: wyłącz „Allow new users to sign up”. Zaproszenia działają dalej.
-4. Wbudowana poczta Supabase wysyła tylko do członków zespołu projektu i kilka e-maili na godzinę.
+3. Tak samo druga funkcja, nazwa `postoj-push`, plik `supabase/functions/postoj-push/index.ts`, też z wyłączonym
+   „Verify JWT”. Nie wymaga wpisywania żadnych kluczy.
+4. Authentication → Sign In / Providers: wyłącz „Allow new users to sign up”. Zaproszenia działają dalej.
+5. Wbudowana poczta Supabase wysyła tylko do członków zespołu projektu i kilka e-maili na godzinę.
    Żeby zaproszenia e-mailem docierały, ustaw własny SMTP (Authentication → Emails → SMTP), albo używaj
    „Skopiuj link”.
 

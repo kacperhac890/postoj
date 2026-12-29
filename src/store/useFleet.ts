@@ -4,7 +4,7 @@ import { api, enqueue } from "../data/cloud";
 import { isCloud } from "../data/mode";
 import { defaultParams, planScenario } from "../domain/engine";
 import type { Scenario } from "../domain/engine";
-import { normDriver, normEntry } from "../domain/normalize";
+import { normDriver, normEntry, normVehicle } from "../domain/normalize";
 import { demoData } from "../domain/seed";
 import type { FleetData } from "../domain/seed";
 import { inWeek, keyOf, slotKey, weekDates } from "../domain/schedule";
@@ -168,7 +168,11 @@ export const useFleet = create<FleetState>()(
         scheduleSettings();
       },
       resetParams: () => {
-        set({ params: defaultParams });
+        /* Wracają stawki i koszty. Godziny zmian, protokoły i nazwa firmy to nie liczby z biznesplanu. */
+        set((s) => {
+          const { protocolRule, dayStart, nightStart, companyName } = s.params;
+          return { params: { ...defaultParams, protocolRule, dayStart, nightStart, companyName } };
+        });
         scheduleSettings();
       },
       setScenario: (patch) => {
@@ -190,7 +194,7 @@ export const useFleet = create<FleetState>()(
         const d = data as Record<string, unknown>;
         if (!isList(d.vehicles) || !isList(d.drivers) || !isList(d.entries)) return false;
         set((s) => ({
-          vehicles: d.vehicles as unknown as Vehicle[],
+          vehicles: (d.vehicles as unknown as Vehicle[]).map(normVehicle),
           drivers: (d.drivers as unknown as Driver[]).map(normDriver),
           entries: (d.entries as unknown as Entry[]).map(normEntry),
           /* Kopia sprzed grafiku nie ma tej listy. */
@@ -220,6 +224,7 @@ export const useFleet = create<FleetState>()(
         return {
           ...current,
           ...p,
+          ...(p.vehicles ? { vehicles: p.vehicles.map(normVehicle) } : {}),
           ...(p.drivers ? { drivers: p.drivers.map(normDriver) } : {}),
           ...(p.entries ? { entries: p.entries.map(normEntry) } : {}),
           /* Dane sprzed grafiku: pusty grafik zamiast przykładowego. */

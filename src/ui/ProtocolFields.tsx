@@ -7,13 +7,13 @@ import { TextInput, cn } from "./kit";
 /* Pola protokołu wspólne dla nowego protokołu i poprawek szefa floty. */
 
 /** Przebieg jako same cyfry, pokazany z odstępami. */
-export function MileageInput({ value, onChange }: { value: string; onChange: (digits: string) => void }) {
+export function MileageInput({ value, onChange, placeholder = "np. 23185" }: { value: string; onChange: (digits: string) => void; placeholder?: string }) {
   return (
     <span className="relative block">
       <TextInput
         inputMode="numeric"
         autoComplete="off"
-        placeholder="np. 23185"
+        placeholder={placeholder}
         value={value === "" ? "" : num(Number(value))}
         onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 8))}
         className="num pr-12"

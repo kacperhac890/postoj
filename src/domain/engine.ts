@@ -35,6 +35,10 @@ export const defaultParams: Params = {
   cit: 0.09,
   weeksPerMonth: 4.33,
   targetHoursPerCar: 80,
+  protocolRule: "handover",
+  dayStart: 6,
+  nightStart: 18,
+  companyName: "",
 };
 
 const net = (gross: number, p: Params) => gross / (1 + p.vatStd);

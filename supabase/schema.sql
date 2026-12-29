@@ -106,6 +106,14 @@ alter table public.postoj_entries add column if not exists bonus_rule text not n
 alter table public.postoj_entries add column if not exists acceptance numeric(5, 4)
   check (acceptance is null or (acceptance >= 0 and acceptance <= 1));
 
+-- Serwis według przebiegu: lista czynności [{id, name, everyKm, lastKm}]
+-- i przebieg wpisany ręcznie w karcie auta (zwykle bierzemy go z protokołów).
+alter table public.postoj_vehicles add column if not exists service jsonb not null default '[]'::jsonb
+  check (jsonb_typeof(service) = 'array');
+alter table public.postoj_vehicles add column if not exists odometer integer
+  check (odometer is null or odometer between 0 and 3000000);
+alter table public.postoj_vehicles add column if not exists odometer_at timestamptz;
+
 create index if not exists postoj_entries_week on public.postoj_entries (owner, week);
 create index if not exists postoj_entries_driver on public.postoj_entries (owner, driver_id);
 create index if not exists postoj_drivers_vehicle on public.postoj_drivers (owner, vehicle_id);
@@ -263,7 +271,7 @@ returns jsonb
 language sql stable security definer
 set search_path = ''
 as $$
-  select s.params - array['boardGross', 'admin', 'cit', 'lpgPerShiftGross', 'lpgShiftHours',
+  select s.params - array['boardGross', 'admin', 'cit', 'lpgPerShiftGross',
                           'weeksPerMonth', 'targetHoursPerCar']
   from public.postoj_settings s
   where s.owner in (select m.owner from public.postoj_my_driver() m)
@@ -1025,3 +1033,432 @@ create policy "postoj protokoly delete" on storage.objects for delete to authent
     ((storage.foldername(name))[1] = (select auth.uid())::text and (select public.postoj_is_admin()))
     or (owner_id = (select auth.uid())::text
         and not exists (select 1 from public.postoj_protocols p where objects.name = any (p.photos)))));
+
+-- Ostatni przebieg każdego auta, także gdy jego protokół nie mieści się już
+-- na liście najnowszych. Widok działa z prawami czytającego (RLS protokołów).
+create or replace view public.postoj_car_mileage with (security_invoker = true) as
+  select distinct on (p.owner, p.vehicle_id) p.owner, p.vehicle_id, p.mileage, p.created_at
+  from public.postoj_protocols p
+  where p.vehicle_id is not null
+  order by p.owner, p.vehicle_id, p.created_at desc;
+revoke all on public.postoj_car_mileage from anon;
+grant select on public.postoj_car_mileage to authenticated;
+
+-- ------------------------------------------------------------------
+-- Brakujące protokoły według grafiku
+-- ------------------------------------------------------------------
+-- Te same zasady co w aplikacji (src/domain/expected.ts): zmiana tutaj
+-- wymaga zmiany tam. Odbiór i zdanie są potrzebne, gdy auto zmienia
+-- kierowcę, a przy zasadzie "every" na każdej zmianie. Protokół szefa
+-- floty też się liczy. Brak uznajemy 2 godziny po początku albo końcu
+-- zmiany i pokazujemy przez 3 dni.
+create or replace function public.postoj_missing_protocols(p_owner uuid, p_now timestamptz default now())
+returns table (kind text, vehicle_id text, driver_id text, date date, duty text, due timestamptz)
+language sql stable security definer
+set search_path = ''
+as $$
+  with cfg as (
+    select coalesce(x.p ->> 'protocolRule', 'handover') as rule,
+           case when jsonb_typeof(x.p -> 'dayStart') = 'number' then (x.p ->> 'dayStart')::numeric else 6 end as day_h,
+           case when jsonb_typeof(x.p -> 'nightStart') = 'number' then (x.p ->> 'nightStart')::numeric else 18 end as night_h,
+           case when jsonb_typeof(x.p -> 'lpgShiftHours') = 'number' and (x.p ->> 'lpgShiftHours')::numeric > 0
+                then (x.p ->> 'lpgShiftHours')::numeric else 12 end as hours
+    from (select coalesce((select s.params from public.postoj_settings s where s.owner = p_owner), '{}'::jsonb) as p) x
+  ),
+  -- Pilnujemy od dnia po pierwszym protokole floty: wcześniej nikt ich nie robił.
+  begun as (
+    select (min(p.created_at) at time zone 'Europe/Warsaw')::date as d
+    from public.postoj_protocols p where p.owner = p_owner
+  ),
+  shifts as (
+    select s.vehicle_id, s.driver_id, s.date, s.duty, v.plate, c.rule, t.start_at,
+           t.start_at + make_interval(secs => (c.hours * 3600)::double precision) as end_at,
+           lag(s.driver_id) over w as prev_driver,
+           lead(s.driver_id) over w as next_driver,
+           lead(t.start_at) over w as next_start
+    from public.postoj_schedule s
+    join public.postoj_vehicles v on v.owner = s.owner and v.id = s.vehicle_id
+    cross join cfg c
+    cross join lateral (
+      select (s.date + make_interval(mins => round((case when s.duty = 'day' then c.day_h else c.night_h end) * 60)::integer))
+             at time zone 'Europe/Warsaw' as start_at
+    ) t
+    where s.owner = p_owner and c.rule <> 'off'
+    window w as (partition by s.vehicle_id order by t.start_at)
+  ),
+  needed as (
+    select 'odbior' as kind, a.*, a.start_at + interval '2 hours' as due_at,
+           a.start_at - interval '8 hours' as from_at, a.end_at as to_at
+    from shifts a
+    where a.rule = 'every' or a.prev_driver is distinct from a.driver_id
+    union all
+    select 'zdanie', a.*, a.end_at + interval '2 hours', a.start_at,
+           (case when a.rule = 'every' or a.next_start is null then a.end_at else greatest(a.end_at, a.next_start) end)
+             + interval '8 hours'
+    from shifts a
+    where a.rule = 'every' or (a.next_driver is not null and a.next_driver <> a.driver_id)
+  )
+  select n.kind, n.vehicle_id, n.driver_id, n.date, n.duty, n.due_at
+  from needed n cross join begun b
+  where n.date > b.d
+    and n.due_at <= p_now and n.due_at >= p_now - interval '3 days'
+    and not exists (
+      select 1 from public.postoj_protocols p
+      where p.owner = p_owner and p.kind = n.kind
+        and (p.vehicle_id = n.vehicle_id
+             or (p.vehicle_id is null and public.postoj_plate_key(p.plate) = public.postoj_plate_key(n.plate)))
+        and (p.driver_id is null or p.driver_id = n.driver_id)
+        and p.created_at between n.from_at and n.to_at)
+  order by n.due_at desc
+$$;
+revoke execute on function public.postoj_missing_protocols(uuid, timestamptz) from public, anon, authenticated;
+
+-- Braki zalogowanego kierowcy: sam widzi tylko swoje protokoły, więc liczy je baza.
+create or replace function public.postoj_my_missing_protocols()
+returns table (kind text, vehicle_id text, driver_id text, date date, duty text, due timestamptz)
+language sql stable security definer
+set search_path = ''
+as $$
+  select x.* from public.postoj_my_driver() m
+  cross join lateral public.postoj_missing_protocols(m.owner) x
+  where x.driver_id = m.id
+$$;
+revoke execute on function public.postoj_my_missing_protocols() from public, anon;
+grant execute on function public.postoj_my_missing_protocols() to authenticated;
+
+-- ------------------------------------------------------------------
+-- Powiadomienia na telefon (Web Push)
+-- ------------------------------------------------------------------
+-- Baza wkłada powiadomienie do kolejki i budzi funkcję Edge "postoj-push"
+-- (pg_net). Funkcja bierze z kolejki to, co czeka, i wysyła na telefony.
+-- Pobudka nie niesie żadnych danych ani haseł. Klucze do podpisywania
+-- funkcja tworzy sama przy pierwszym użyciu. Wszystkie tabele niżej są
+-- zamknięte dla przeglądarki.
+do $$
+begin
+  create extension if not exists pg_net;
+exception when others then
+  raise notice 'pg_net niedostępne (%): powiadomienia nie będą wychodzić.', sqlerrm;
+end;
+$$;
+do $$
+begin
+  create extension if not exists pg_cron;
+exception when others then
+  raise notice 'pg_cron niedostępne (%): bez przypomnień o zmianach i protokołach.', sqlerrm;
+end;
+$$;
+
+create table if not exists public.postoj_push_config (
+  id          boolean primary key default true check (id),
+  url         text not null,
+  public_key  text not null,
+  private_key text not null
+);
+
+-- Telefony i przeglądarki, na których ktoś włączył powiadomienia. Adres
+-- musi należeć do znanej usługi: funkcja nie wyśle nic pod dowolny adres.
+create table if not exists public.postoj_push_subs (
+  endpoint   text primary key check (char_length(endpoint) <= 1000 and endpoint ~
+               '^https://([a-z0-9-]+[.])*(googleapis[.]com|google[.]com|push[.]services[.]mozilla[.]com|push[.]apple[.]com|notify[.]windows[.]com)/'),
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  p256dh     text not null check (p256dh ~ '^[A-Za-z0-9_-]{87}$'),
+  auth       text not null check (auth ~ '^[A-Za-z0-9_-]{22}$'),
+  created_at timestamptz not null default now(),
+  seen_at    timestamptz not null default now()
+);
+create index if not exists postoj_push_subs_user on public.postoj_push_subs (user_id);
+
+create table if not exists public.postoj_push_queue (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  title      text not null,
+  body       text not null default '',
+  -- Ekran po kliknięciu, np. #/usterki/…
+  url        text not null default '#/',
+  -- Nowsze powiadomienie z tym samym znacznikiem zastępuje starsze.
+  tag        text not null default '',
+  created_at timestamptz not null default now(),
+  claimed_at timestamptz,
+  tries      integer not null default 0
+);
+
+-- O czym już przypomnieliśmy, żeby nie robić tego co kwadrans.
+create table if not exists public.postoj_push_log (
+  key text primary key,
+  at  timestamptz not null default now()
+);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['postoj_push_config', 'postoj_push_subs', 'postoj_push_queue', 'postoj_push_log'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from public, anon, authenticated', t);
+    execute format('grant select, insert, update, delete on public.%I to service_role', t);
+  end loop;
+end;
+$$;
+
+-- Włączenie powiadomień na tym urządzeniu. Wspólny telefon: urządzenie
+-- przechodzi na konto, które jest teraz zalogowane.
+create or replace function public.postoj_push_save(p_endpoint text, p_p256dh text, p_auth text)
+returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or public.postoj_my_role() = 'unlinked' then
+    raise exception 'Powiadomienia włącza zalogowany kierowca albo szef floty.' using errcode = '42501';
+  end if;
+  insert into public.postoj_push_subs (endpoint, user_id, p256dh, auth)
+  values (p_endpoint, auth.uid(), p_p256dh, p_auth)
+  on conflict (endpoint) do update
+    set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, seen_at = now();
+  -- Najwyżej 10 urządzeń na konto, najdawniej używane odpadają.
+  delete from public.postoj_push_subs s
+  where s.user_id = auth.uid() and s.endpoint not in (
+    select k.endpoint from public.postoj_push_subs k
+    where k.user_id = auth.uid() order by k.seen_at desc, (k.endpoint = p_endpoint) desc limit 10);
+end;
+$$;
+
+create or replace function public.postoj_push_remove(p_endpoint text)
+returns void
+language sql security definer
+set search_path = ''
+as $$
+  delete from public.postoj_push_subs s where s.endpoint = p_endpoint and s.user_id = auth.uid()
+$$;
+
+-- Pobudka funkcji wysyłającej. Błąd nie może zatrzymać zapisu wiadomości.
+create or replace function public.postoj_push_poke()
+returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+declare target text;
+begin
+  select c.url into target from public.postoj_push_config c;
+  if target is null then return; end if;
+  perform net.http_post(url := target, body := '{}'::jsonb,
+                        headers := '{"Content-Type": "application/json"}'::jsonb);
+exception when others then
+  raise warning 'postoj: powiadomienie czeka w kolejce (%)', sqlerrm;
+end;
+$$;
+
+-- Powiadomienie do kolejki. Bez włączonego urządzenia nie ma czego wysyłać.
+create or replace function public.postoj_push_add(p_user uuid, p_title text, p_body text, p_url text, p_tag text)
+returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if p_user is null or not exists (select 1 from public.postoj_push_subs s where s.user_id = p_user) then
+    return;
+  end if;
+  insert into public.postoj_push_queue (user_id, title, body, url, tag)
+  values (p_user, left(p_title, 120), left(p_body, 400), p_url, p_tag);
+end;
+$$;
+
+-- Konto kierowcy z karty: tylko potwierdzony adres.
+create or replace function public.postoj_driver_user(p_owner uuid, p_driver text)
+returns uuid
+language sql stable security definer
+set search_path = ''
+as $$
+  select u.id from public.postoj_drivers d
+  join auth.users u on lower(u.email) = lower(d.email) and u.email_confirmed_at is not null
+  where d.owner = p_owner and d.id = p_driver and d.email <> ''
+  limit 1
+$$;
+
+-- Usterki: wiadomość kierowcy do szefa floty, odpowiedź szefa do kierowcy.
+create or replace function public.postoj_message_notify()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare iss record;
+begin
+  select i.owner, i.driver_id, i.title, i.urgent, v.plate,
+         not exists (select 1 from public.postoj_issue_messages m where m.issue_id = i.id and m.id <> new.id) as fresh
+  into iss
+  from public.postoj_issues i
+  join public.postoj_vehicles v on v.owner = i.owner and v.id = i.vehicle_id
+  where i.id = new.issue_id;
+  if not found then return new; end if;
+  perform public.postoj_push_add(
+    case when new.author_role = 'driver' then iss.owner else public.postoj_driver_user(iss.owner, iss.driver_id) end,
+    case when not iss.fresh then iss.plate || ': ' || iss.title
+         when iss.urgent then 'Usterka, auto stoi: ' || iss.plate
+         else 'Nowa usterka: ' || iss.plate end,
+    case when iss.fresh then iss.title || case when new.body <> '' then E'\n' || left(new.body, 160) else '' end
+         else new.author_name || ': ' || coalesce(nullif(left(new.body, 160), ''), 'zdjęcie') end,
+    '#/usterki/' || new.issue_id, 'usterka-' || new.issue_id);
+  perform public.postoj_push_poke();
+  return new;
+exception when others then
+  raise warning 'postoj: bez powiadomienia (%)', sqlerrm;
+  return new;
+end;
+$$;
+
+-- Protokół kierowcy: do szefa floty.
+create or replace function public.postoj_protocol_notify()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare lacking integer := 9 - cardinality(new.equipment);
+begin
+  if new.driver_id is null then return new; end if;
+  perform public.postoj_push_add(
+    new.owner,
+    case when new.kind = 'odbior' then 'Odbiór auta ' else 'Zdanie auta ' end || new.plate,
+    new.driver_name || ', ' || new.mileage || ' km'
+      || case when lacking > 0 then ', braki w wyposażeniu: ' || lacking else '' end,
+    '#/protokoly/' || new.id, 'protokol-' || new.id);
+  perform public.postoj_push_poke();
+  return new;
+exception when others then
+  raise warning 'postoj: bez powiadomienia (%)', sqlerrm;
+  return new;
+end;
+$$;
+
+drop trigger if exists notify on public.postoj_issue_messages;
+create trigger notify after insert on public.postoj_issue_messages
+  for each row execute function public.postoj_message_notify();
+drop trigger if exists notify on public.postoj_protocols;
+create trigger notify after insert on public.postoj_protocols
+  for each row execute function public.postoj_protocol_notify();
+
+-- Co kwadrans: wieczorem jutrzejsza zmiana kierowcy, w dzień brakujące
+-- protokoły, a przy okazji ponowna próba tego, co utknęło w kolejce.
+create or replace function public.postoj_push_tick(p_now timestamptz default now())
+returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  here timestamp := p_now at time zone 'Europe/Warsaw';
+  hour integer := extract(hour from here);
+  f record;
+  m record;
+  word text;
+  shift text;
+  lines text[];
+  first_title text;
+begin
+  delete from public.postoj_push_queue q where q.created_at < p_now - interval '1 day';
+  delete from public.postoj_push_log l where l.at < p_now - interval '30 days';
+
+  if hour between 18 and 21 then
+    for m in
+      select s.owner, s.driver_id, s.date, count(*) as n, min(s.duty) as duty,
+             string_agg(case s.duty when 'day' then 'Dniówka' else 'Nocka' end || ', auto ' || v.plate, E'\n' order by s.duty, v.plate) as detail
+      from public.postoj_schedule s
+      join public.postoj_vehicles v on v.owner = s.owner and v.id = s.vehicle_id
+      where s.date = here::date + 1
+      group by s.owner, s.driver_id, s.date
+    loop
+      insert into public.postoj_push_log (key, at) values ('zmiana|' || m.owner || '|' || m.driver_id || '|' || m.date, p_now)
+      on conflict (key) do nothing;
+      if found then
+        perform public.postoj_push_add(
+          public.postoj_driver_user(m.owner, m.driver_id),
+          case when m.n > 1 then 'Jutro masz ' || m.n || ' zmiany'
+               when m.duty = 'day' then 'Jutro masz dniówkę' else 'Jutro masz nockę' end,
+          m.detail, '#/grafik', 'zmiana-' || m.date);
+      end if;
+    end loop;
+  end if;
+
+  if hour between 7 and 21 then
+    for f in select distinct p.owner from public.postoj_protocols p loop
+      -- Kłopot w jednej flocie nie zatrzymuje przypomnień dla pozostałych.
+      begin
+        lines := '{}';
+        for m in
+          select x.*, v.plate, d.name
+          from public.postoj_missing_protocols(f.owner, p_now) x
+          join public.postoj_vehicles v on v.owner = f.owner and v.id = x.vehicle_id
+          join public.postoj_drivers d on d.owner = f.owner and d.id = x.driver_id
+          where x.due >= p_now - interval '1 day'
+          order by x.due desc
+        loop
+          insert into public.postoj_push_log (key, at)
+          values ('brak|' || f.owner || '|' || m.kind || '|' || m.date || '|' || m.vehicle_id || '|' || m.duty, p_now)
+          on conflict (key) do nothing;
+          continue when not found;
+          word := case m.kind when 'odbior' then 'odbioru' else 'zdania' end;
+          shift := case m.duty when 'day' then 'dniówka ' else 'nocka ' end || to_char(m.date, 'DD.MM');
+          if cardinality(lines) = 0 then first_title := 'Brak protokołu ' || word || ': ' || m.plate; end if;
+          lines := lines || (m.plate || ', protokół ' || word || ', ' || shift || ', ' || m.name);
+          perform public.postoj_push_add(
+            public.postoj_driver_user(f.owner, m.driver_id),
+            'Zrób protokół ' || word || ': ' || m.plate,
+            'Według grafiku: ' || shift || '. Zajmie kilka minut.',
+            '#/protokoly/nowy', 'brak-' || m.kind || '-' || m.date || '-' || m.duty);
+        end loop;
+        if cardinality(lines) > 0 then
+          perform public.postoj_push_add(
+            f.owner,
+            case when cardinality(lines) = 1 then first_title else 'Brakujące protokoły: ' || cardinality(lines) end,
+            array_to_string(lines[1:5], E'\n'), '#/protokoly', 'brak-' || to_char(here, 'YYYYMMDDHH24MI'));
+        end if;
+      exception when others then
+        raise warning 'postoj: przypomnienia floty % (%)', f.owner, sqlerrm;
+      end;
+    end loop;
+  end if;
+
+  if exists (select 1 from public.postoj_push_queue q
+             where q.tries < 3 and (q.claimed_at is null or q.claimed_at < now() - interval '2 minutes')) then
+    perform public.postoj_push_poke();
+  end if;
+end;
+$$;
+
+-- Dla funkcji wysyłającej: bierze powiadomienia z kolejki razem z urządzeniami.
+create or replace function public.postoj_push_claim()
+returns table (id bigint, endpoint text, p256dh text, auth text, title text, body text, url text, tag text)
+language sql security definer
+set search_path = ''
+as $$
+  with picked as (
+    select q.id from public.postoj_push_queue q
+    where q.tries < 3 and (q.claimed_at is null or q.claimed_at < now() - interval '2 minutes')
+    order by q.id limit 50 for update skip locked
+  ), taken as (
+    update public.postoj_push_queue q set claimed_at = now(), tries = q.tries + 1
+    from picked where q.id = picked.id
+    returning q.id, q.user_id, q.title, q.body, q.url, q.tag
+  )
+  select t.id, s.endpoint, s.p256dh, s.auth, t.title, t.body, t.url, t.tag
+  from taken t join public.postoj_push_subs s on s.user_id = t.user_id
+$$;
+
+revoke execute on function public.postoj_push_save(text, text, text) from public, anon;
+revoke execute on function public.postoj_push_remove(text) from public, anon;
+grant execute on function public.postoj_push_save(text, text, text) to authenticated;
+grant execute on function public.postoj_push_remove(text) to authenticated;
+revoke execute on function public.postoj_push_poke() from public, anon, authenticated;
+revoke execute on function public.postoj_push_add(uuid, text, text, text, text) from public, anon, authenticated;
+revoke execute on function public.postoj_driver_user(uuid, text) from public, anon, authenticated;
+revoke execute on function public.postoj_message_notify() from public, anon, authenticated;
+revoke execute on function public.postoj_protocol_notify() from public, anon, authenticated;
+revoke execute on function public.postoj_push_tick(timestamptz) from public, anon, authenticated;
+revoke execute on function public.postoj_push_claim() from public, anon, authenticated;
+grant execute on function public.postoj_push_claim() to service_role;
+
+do $$
+begin
+  perform cron.schedule('postoj-push', '*/15 * * * *', 'select public.postoj_push_tick()');
+exception when others then
+  raise notice 'Przypomnienia nie są włączone (%): sprawdź rozszerzenie pg_cron.', sqlerrm;
+end;
+$$;

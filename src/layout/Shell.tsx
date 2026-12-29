@@ -25,6 +25,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { cloudConfigured } from "../data/cloud";
 import { startIssuesLive, stopIssuesLive, useUnreadCount } from "../data/issues";
 import { resetProtocols } from "../data/protocols";
+import { checkPush } from "../data/push";
 import { leaveGuest, refreshAccount, signOut, useSession } from "../data/session";
 import { useFleet } from "../store/useFleet";
 import { Button, Panel, cn } from "../ui/kit";
@@ -97,6 +98,7 @@ export function Shell() {
   useEffect(() => {
     if (phase !== "ready" || role === "unlinked") return;
     startIssuesLive();
+    if (mode === "cloud") void checkPush();
     return () => {
       stopIssuesLive();
       resetProtocols();

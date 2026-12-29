@@ -59,6 +59,8 @@ export interface ProtocolFields {
 export interface Protocol extends ProtocolFields {
   id: string;
   vehicleId: string | null;
+  /** Karta kierowcy. Brak (null): protokół szefa floty albo usunięty kierowca. */
+  driverId?: string | null;
   driverName: string;
   folder: string;
   photos: ProtocolPhoto[];
@@ -99,7 +101,7 @@ export function corrections(p: Protocol): string[] {
 
 export const missingEquipment = (equipment: readonly string[]) => EQUIPMENT.filter((e) => !equipment.includes(e.key));
 
-const plateKey = (plate: string) => plate.toUpperCase().replace(/[^A-Z0-9]/g, "") || "AUTO";
+export const plateKey = (plate: string) => plate.toUpperCase().replace(/[^A-Z0-9]/g, "") || "AUTO";
 
 /** Folder ze zdjęciami: numer rejestracyjny_data, np. ZS5093L_2026-12-29. */
 export const folderName = (plate: string, at: Date) => `${plateKey(plate)}_${toIso(at)}`;

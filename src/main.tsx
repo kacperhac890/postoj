@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./styles.css";
+import { listenForPushClicks } from "./data/push";
 import { initSession, useSession } from "./data/session";
 import { PageSlide } from "./layout/PageSlide";
 import { Shell } from "./layout/Shell";
 import { Calculator } from "./pages/Calculator";
+import { CompareProtocols } from "./pages/CompareProtocols";
 import { Dashboard } from "./pages/Dashboard";
 import { Drivers } from "./pages/Drivers";
 import { Fleet } from "./pages/Fleet";
@@ -33,7 +35,10 @@ const framed = (() => {
   }
 })();
 
-if (!framed) initSession();
+if (!framed) {
+  initSession();
+  listenForPushClicks();
+}
 
 /** Ekrany zarządzania: konto kierowcy wraca na pulpit. Bazę i tak chroni RLS. */
 function AdminOnly({ children }: { children: ReactNode }) {
@@ -67,6 +72,7 @@ function App() {
               <Route path="protokoly" element={<Protocols />} />
               <Route path="protokoly/nowy" element={<NewProtocol />} />
               <Route path="protokoly/:id" element={<Protocols />} />
+              <Route path="protokoly/:id/porownaj" element={<CompareProtocols />} />
               <Route path="kierowcy" element={<AdminOnly><Drivers /></AdminOnly>} />
               <Route path="rozliczenia" element={<Settlements />} />
               <Route path="kalkulator" element={<AdminOnly><Calculator /></AdminOnly>} />

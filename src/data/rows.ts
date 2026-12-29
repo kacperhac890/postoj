@@ -1,4 +1,5 @@
 import { validRate } from "../domain/engine";
+import { normService } from "../domain/normalize";
 import type { Assignment, Driver, Duty, Entry, Mode, PrepKey, Shift, Vehicle, VehicleStatus } from "../domain/types";
 
 /* Zamiana obiektów aplikacji na wiersze tabel i z powrotem.
@@ -27,6 +28,9 @@ export const vehicleToRow = (v: Vehicle): Row => ({
   inspection_due: v.inspectionDue ?? "",
   insurance_due: v.insuranceDue ?? "",
   prep: v.prep,
+  service: v.service,
+  odometer: v.odometer === null ? null : Math.round(n(v.odometer)),
+  odometer_at: v.odometer === null || !v.odometerAt ? null : v.odometerAt,
 });
 
 export const rowToVehicle = (r: Row): Vehicle => {
@@ -44,6 +48,9 @@ export const rowToVehicle = (r: Row): Vehicle => {
     inspectionDue: String(r.inspection_due ?? ""),
     insuranceDue: String(r.insurance_due ?? ""),
     prep: Object.fromEntries(PREP.map((k) => [k, Boolean(prep[k])])) as Record<PrepKey, boolean>,
+    service: normService(r.service),
+    odometer: r.odometer == null ? null : n(r.odometer),
+    odometerAt: r.odometer_at ? new Date(String(r.odometer_at)).toISOString() : "",
   };
 };
 

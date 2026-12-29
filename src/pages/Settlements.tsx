@@ -12,6 +12,7 @@ import { lastFullWeek, weekNumber } from "../domain/week";
 import { useSession } from "../data/session";
 import { MySettlements } from "./MySettlements";
 import { newId, useFleet } from "../store/useFleet";
+import { SettlementButton } from "../ui/SettlementButton";
 import { Sheet, useRetained } from "../ui/Sheet";
 import { toast } from "../ui/Toast";
 import { Tween } from "../ui/motion";
@@ -122,6 +123,9 @@ function FleetSettlements() {
   const shownDriver = shown ? drivers.find((d) => d.id === shown.driverId) : undefined;
   const shownVehicle = shown ? vehicles.find((v) => v.id === shown.vehicleId) : undefined;
   const preview = shown ? settle(shown, params) : null;
+  /* PDF powstaje z zapisanego rozliczenia, żeby kierowca nie dostał innych kwot niż widzi u siebie. */
+  const saved = shown ? entries.find((e) => e.id === shown.id) : undefined;
+  const changed = JSON.stringify(saved) !== JSON.stringify(shown);
   const shownPlan = shown ? driverPlan(schedule, shown.week, shown.driverId, params.lpgShiftHours) : null;
   const shownChecks = shown && shownPlan ? checkEntry(shown, shownPlan, vehicles, params, plateOf) : [];
   const isNew = shown ? !entries.some((e) => e.id === shown.id) : false;
@@ -452,6 +456,19 @@ function FleetSettlements() {
               Zapisz
             </Button>
             <Button onClick={() => setDraft(null)}>Anuluj</Button>
+            {!isNew && shown && shownDriver ? (
+              <SettlementButton
+                doc={{
+                  entry: shown,
+                  params,
+                  driver: shownDriver.name,
+                  plate: vehicles.find((v) => v.id === shown.vehicleId)?.plate ?? null,
+                  shifts: driverWeeks(schedule, shown.week).get(shown.driverId) ?? null,
+                }}
+                disabled={changed}
+                title={changed ? "Najpierw zapisz zmiany" : undefined}
+              />
+            ) : null}
             {!isNew && shown ? (
               <Button
                 variant="danger"

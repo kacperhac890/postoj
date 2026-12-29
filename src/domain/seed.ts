@@ -58,6 +58,13 @@ export function demoData(today = new Date()): FleetData {
     inspectionDue: inDays(today, 120 + n * 23),
     insuranceDue: inDays(today, 200 + n * 17),
     prep: ready,
+    /* Różne przebiegi, żeby było widać auta przed serwisem i po terminie. */
+    service: [
+      { id: `demo-s${n}a`, name: "Olej i filtr oleju", everyKm: 10_000, lastKm: 60_000 + n * 7_000 },
+      { id: `demo-s${n}b`, name: "Filtry i regulacja LPG", everyKm: 20_000, lastKm: 55_000 + n * 7_000 },
+    ],
+    odometer: 60_000 + n * 7_000 + ([0, 4_200, 9_350, 6_100, 10_240][n % 5] ?? 0),
+    odometerAt: new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 12).toISOString(),
     ...over,
   });
 

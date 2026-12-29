@@ -3,12 +3,13 @@ import { Link } from "react-router-dom";
 import { CloudCheck, DownloadSimple, HardDrives, SignIn, SignOut, UploadSimple } from "@phosphor-icons/react";
 import { cloudConfigured, describeError } from "../data/cloud";
 import { leaveGuest, setNewPassword, signOut, useSession } from "../data/session";
+import { PushPanel } from "../ui/PushPanel";
 import { toast } from "../ui/Toast";
 import { Spinner } from "../ui/motion";
 import { pct, plural } from "../domain/format";
-import type { Params } from "../domain/types";
+import type { Params, ProtocolRule } from "../domain/types";
 import { exportSnapshot, useFleet } from "../store/useFleet";
-import { Button, Field, NumberInput, PageHeader, Panel, Segmented, TextInput, Toggle } from "../ui/kit";
+import { Button, Field, NumberInput, PageHeader, Panel, Segmented, Select, TextInput, Toggle } from "../ui/kit";
 import { setThemePref, useTheme } from "../ui/theme";
 import type { ThemePref } from "../ui/theme";
 import { OwnersPanel } from "./Owners";
@@ -75,6 +76,7 @@ export function Settings() {
         <PageHeader title="Konto" />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
           <AccountPanel />
+          <PushPanel />
           <ThemePanel />
         </div>
       </>
@@ -99,6 +101,7 @@ export function Settings() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
         {cloudConfigured ? <AccountPanel /> : null}
         <OwnersPanel />
+        <PushPanel />
         <ThemePanel />
 
         <Panel title="Kierowcy na procent">
@@ -195,6 +198,52 @@ export function Settings() {
             Obłożenie auta to obsadzone zmiany w grafiku (7 dniówek i 7 nocek w tygodniu) razy długość zmiany,
             niezależnie od rozliczeń. Godziny online z rozliczeń porównujemy z czasem zmian i z celem.
           </p>
+        </Panel>
+
+        <Panel title="Protokoły według grafiku">
+          <div className="flex flex-col gap-4">
+            <Field
+              label="Kiedy potrzebny jest protokół"
+              hint={
+                params.protocolRule === "handover"
+                  ? "Odbiór, gdy na poprzedniej zmianie jeździł ktoś inny, i zdanie, gdy na następnej pojedzie ktoś inny."
+                  : params.protocolRule === "every"
+                    ? "Odbiór i zdanie na każdej zmianie z grafiku."
+                    : "Aplikacja nie sprawdza, czy ktoś zapomniał o protokole."
+              }
+            >
+              <Select value={params.protocolRule} onChange={(e) => setParams({ protocolRule: e.target.value as ProtocolRule })}>
+                <option value="handover">Przy zmianie kierowcy</option>
+                <option value="every">Na każdej zmianie</option>
+                <option value="off">Nie pilnuj</option>
+              </Select>
+            </Field>
+            {params.protocolRule !== "off" ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Początek dniówki">
+                  <TimeInput value={params.dayStart} onChange={(dayStart) => setParams({ dayStart })} />
+                </Field>
+                <Field label="Początek nocki">
+                  <TimeInput value={params.nightStart} onChange={(nightStart) => setParams({ nightStart })} />
+                </Field>
+              </div>
+            ) : null}
+          </div>
+          <p className="mt-3 text-[0.8125rem] leading-snug text-ink-3">
+            Brak pokazujemy dwie godziny po początku albo końcu zmiany, przez trzy dni. Pilnowanie zaczyna się od dnia po
+            pierwszym protokole we flocie.
+          </p>
+        </Panel>
+
+        <Panel title="Rozliczenie PDF">
+          <Field label="Nazwa firmy" hint="Pojawi się na górze rozliczenia, które wysyłasz kierowcy. Może zostać puste.">
+            <TextInput
+              value={params.companyName}
+              maxLength={80}
+              onChange={(e) => setParams({ companyName: e.target.value })}
+              autoComplete="organization"
+            />
+          </Field>
         </Panel>
 
         <Panel title="Szacunek paliwa">
@@ -421,6 +470,27 @@ function AccountPanel() {
         </form>
       ) : null}
     </Panel>
+  );
+}
+
+const toTime = (h: number) => {
+  const m = Math.round(h * 60) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+/** Godzina jako ułamek doby w godzinach: 6.5 to 06:30. */
+function TimeInput({ value, onChange }: { value: number; onChange: (h: number) => void }) {
+  return (
+    <TextInput
+      type="time"
+      required
+      value={toTime(value)}
+      onChange={(e) => {
+        const [h, m] = e.target.value.split(":").map(Number);
+        if (Number.isFinite(h) && Number.isFinite(m)) onChange(h + m / 60);
+      }}
+      className="num"
+    />
   );
 }
 

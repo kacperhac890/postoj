@@ -1,14 +1,17 @@
 import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Check, Receipt } from "@phosphor-icons/react";
-import { bonusName, settle } from "../domain/engine";
-import { num1, pct, plural, zl, zlExact } from "../domain/format";
+import { settle } from "../domain/engine";
+import { num1, plural, zl } from "../domain/format";
 import { driverWeeks } from "../domain/schedule";
+import { statement } from "../domain/statement";
 import type { Entry } from "../domain/types";
 import { weekNumber, weekRange } from "../domain/week";
 import { useSession } from "../data/session";
 import { useFleet } from "../store/useFleet";
+import { SettlementButton } from "../ui/SettlementButton";
 import { Sheet, useRetained } from "../ui/Sheet";
+import { FactRows, TotalRows } from "../ui/StatementRows";
 import { Badge, Empty, PageHeader, Panel, Plate, Row, cn } from "../ui/kit";
 import { Tween } from "../ui/motion";
 
@@ -21,6 +24,7 @@ export function MySettlements() {
   const schedule = useFleet((s) => s.schedule);
   const params = useFleet((s) => s.params);
   const meId = useSession((s) => s.meId);
+  const me = useFleet((s) => s.drivers).find((d) => d.id === meId);
   const [open, setOpen] = useState<Entry | null>(null);
   const shown = useRetained(open);
 
@@ -55,6 +59,7 @@ export function MySettlements() {
   }
 
   const preview = shown ? settle(shown, params) : null;
+  const st = shown ? statement(shown, params) : null;
   const shownShifts = shown ? driverWeeks(schedule, shown.week).get(shown.driverId) : undefined;
 
   return (
@@ -133,8 +138,21 @@ export function MySettlements() {
         open={open !== null}
         onClose={() => setOpen(null)}
         title={shown ? `Tydzień ${weekNumber(shown.week)}, ${weekRange(shown.week)}` : "Rozliczenie"}
+        footer={
+          shown ? (
+            <SettlementButton
+              doc={{
+                entry: shown,
+                params,
+                driver: me?.name ?? "Kierowca",
+                plate: shown.vehicleId ? (plates.get(shown.vehicleId) ?? null) : null,
+                shifts: shownShifts ?? null,
+              }}
+            />
+          ) : undefined
+        }
       >
-        {shown && preview ? (
+        {shown && preview && st ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
               {shown.vehicleId && plates.get(shown.vehicleId) ? <Plate>{plates.get(shown.vehicleId)}</Plate> : null}
@@ -143,20 +161,7 @@ export function MySettlements() {
             </div>
 
             <div className="rounded-control bg-sunken px-4 py-3">
-              <Row label="Utarg netto z aplikacji" value={zlExact(shown.revenue)} />
-              <Row label="Godziny online" value={`${num1(shown.hours)} h`} />
-              <Row
-                label="Kursy"
-                hint={shown.bonusRule === "trips" ? `próg ${params.tripThreshold}` : undefined}
-                value={String(shown.trips)}
-              />
-              {shown.bonusRule === "acceptance" ? (
-                <Row
-                  label="Akceptacja"
-                  hint={`próg ponad ${pct(params.acceptanceThreshold)}`}
-                  value={shown.acceptance === null ? "brak" : pct(shown.acceptance)}
-                />
-              ) : null}
+              <FactRows of={st} />
               {shownShifts ? (
                 <Row
                   label="Zmiany w grafiku"
@@ -168,34 +173,8 @@ export function MySettlements() {
             <div className="rounded-control border border-line px-4 py-3">
               {preview.ownerDrive ? (
                 <p className="text-[0.875rem] text-ink-2">Jako właściciel nie dostajesz wypłaty z tego tygodnia.</p>
-              ) : shown.mode === "commission" ? (
-                <>
-                  <Row
-                    label="Udział w utargu"
-                    hint={`${pct(preview.rate, 1)}${preview.customRate ? "" : preview.reached ? `, ${bonusName(shown.bonusRule, params)}` : ""}`}
-                    value={zlExact(preview.share)}
-                  />
-                  {preview.topUp > 0 ? (
-                    <Row label="Dopłata do minimalnej stawki" value={zlExact(preview.topUp)} />
-                  ) : null}
-                  {shown.bonus > 0 ? <Row label="Premia" value={zlExact(shown.bonus)} /> : null}
-                  {shown.deduction > 0 ? <Row label="Potrącenie" value={zlExact(-shown.deduction)} /> : null}
-                  <div className="my-1.5 border-t border-line-strong" />
-                  <Row label="Do wypłaty brutto" value={zlExact(preview.payout)} strong tone="green" />
-                </>
               ) : (
-                <>
-                  <Row
-                    label="Czynsz tygodniowy brutto"
-                    hint={preview.reached ? `obniżony, ${bonusName(shown.bonusRule, params)}` : undefined}
-                    value={zlExact(preview.rentGross)}
-                  />
-                  <Row label="Opłata od utargu" hint={pct(params.rentalFee)} value={zlExact(preview.fee)} />
-                  {shown.deduction > 0 ? <Row label="Potrącenie" value={zlExact(shown.deduction)} /> : null}
-                  {shown.bonus > 0 ? <Row label="Premia" value={zlExact(-shown.bonus)} /> : null}
-                  <div className="my-1.5 border-t border-line-strong" />
-                  <Row label="Do zapłaty" value={zlExact(preview.dueFromDriver)} strong tone="green" />
-                </>
+                <TotalRows of={st} />
               )}
             </div>
             <p className="text-[0.75rem] leading-snug text-ink-3">

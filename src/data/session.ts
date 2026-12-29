@@ -1,7 +1,8 @@
+import { disablePush } from "./push";
 import { create } from "zustand";
 import type { Session } from "@supabase/supabase-js";
 import { defaultParams, planScenario } from "../domain/engine";
-import { normDriver, normEntry } from "../domain/normalize";
+import { normDriver, normEntry, normVehicle } from "../domain/normalize";
 import type { Scenario } from "../domain/engine";
 import type { FleetData } from "../domain/seed";
 import type { Params } from "../domain/types";
@@ -308,6 +309,8 @@ export async function setNewPassword(password: string) {
 
 export async function signOut() {
   writeGuest(false);
+  /* Wylogowany telefon nie dostaje już powiadomień z tego konta. Bez sieci nie czekamy w nieskończoność. */
+  await Promise.race([disablePush().catch(() => undefined), new Promise((done) => setTimeout(done, 3000))]);
   await client().auth.signOut();
   toast.ok("Wylogowano.");
 }
@@ -342,7 +345,7 @@ export function readLocalCopy(): LocalCopy | null {
     if (!Array.isArray(s.vehicles) || !Array.isArray(s.drivers) || !Array.isArray(s.entries)) return null;
     if (s.vehicles.length + s.drivers.length + s.entries.length === 0) return null;
     return {
-      vehicles: s.vehicles,
+      vehicles: s.vehicles.map(normVehicle),
       drivers: s.drivers.map(normDriver),
       entries: s.entries.map(normEntry),
       schedule: Array.isArray(s.schedule) ? s.schedule : [],

@@ -10,6 +10,18 @@ export type Shift = "day" | "night" | "flex";
     za liczbę kursów w tygodniu albo za wskaźnik akceptacji w aplikacji. */
 export type BonusRule = "trips" | "acceptance";
 
+/** Kiedy grafik wymaga protokołu: przy zmianie kierowcy, przy każdej zmianie albo wcale. */
+export type ProtocolRule = "handover" | "every" | "off";
+
+/** Czynność serwisowa powtarzana co określony przebieg, np. olej co 10 000 km. */
+export interface ServiceItem {
+  id: string;
+  name: string;
+  everyKm: number;
+  /** Przebieg, przy którym zrobiono ją ostatnio. */
+  lastKm: number;
+}
+
 export type VehicleStatus = "active" | "service" | "idle";
 
 /** Kroki przygotowania auta do pracy na taxi. */
@@ -32,6 +44,11 @@ export interface Vehicle {
   inspectionDue: string;
   insuranceDue: string;
   prep: Record<PrepKey, boolean>;
+  /** Serwis według przebiegu. */
+  service: ServiceItem[];
+  /** Przebieg wpisany ręcznie w karcie (null = tylko z protokołów) i kiedy. */
+  odometer: number | null;
+  odometerAt: string;
 }
 
 export interface Driver {
@@ -129,6 +146,13 @@ export interface Params {
   vatStd: number;
   cit: number;
   weeksPerMonth: number;
+  /** Kiedy grafik wymaga protokołu odbioru i zdania. */
+  protocolRule: ProtocolRule;
+  /** Godzina rozpoczęcia dniówki i nocki (6.5 = 6:30). */
+  dayStart: number;
+  nightStart: number;
+  /** Nazwa firmy na rozliczeniach PDF. Puste = bez nazwy. */
+  companyName: string;
   /** Docelowa liczba godzin w grafiku na auto w tygodniu, do liczenia obłożenia. */
   targetHoursPerCar: number;
 }

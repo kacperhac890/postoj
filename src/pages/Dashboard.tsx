@@ -18,18 +18,24 @@ import {
 } from "@phosphor-icons/react";
 import { readLocalCopy, useSession } from "../data/session";
 import { useIssues } from "../data/issues";
+import { useMissingProtocols } from "../data/missing";
+import { useProtocols } from "../data/protocols";
 import { toast } from "../ui/Toast";
 import type { Icon } from "@phosphor-icons/react";
 import { RateTrack, WeekBars } from "../charts/charts";
 import { breakEvenRate, scenarioFromFleet, settle, weekResult } from "../domain/engine";
 import { daysUntil, num1, pct, plural, toIso, zl } from "../domain/format";
 import { PREP_STEPS, STATUS_LABEL } from "../domain/labels";
+import { mileageOf, serviceStates } from "../domain/service";
 import type { Vehicle } from "../domain/types";
 import { LOW_OCCUPANCY, SHIFTS_PER_WEEK, carWeeks, checkEntry, driverPlan, fleetOccupancy } from "../domain/occupancy";
 import type { CarWeek } from "../domain/occupancy";
 import { DUTIES, DUTY_LABEL, addDays, dayLabel, driverWeeks, inWeek as inWeekSchedule, keyOf, slotKey } from "../domain/schedule";
 import { currentWeek, lastFullWeek, shiftWeek, weekNumber, weekRange } from "../domain/week";
 import { useFleet } from "../store/useFleet";
+import { MissingList, kindGenitive, shiftName } from "../ui/MissingProtocols";
+import { PushHint } from "../ui/PushPanel";
+import { leftText } from "../ui/ServiceEditor";
 import { WeekSwitcher } from "../ui/WeekSwitcher";
 import { Button, Empty, PageHeader, Panel, Plate, cn } from "../ui/kit";
 import { Tween } from "../ui/motion";
@@ -58,6 +64,9 @@ function FleetDashboard() {
   const importData = useFleet((s) => s.importData);
   const mode = useSession((s) => s.mode);
   const issues = useIssues((s) => s.issues);
+  const missingDocs = useMissingProtocols();
+  const protocols = useProtocols((s) => s.list);
+  const latest = useProtocols((s) => s.mileage);
   /* Pierwsze logowanie: dane wpisane wcześniej bez konta można przenieść. */
   const localCopy = useMemo(() => (mode === "cloud" ? readLocalCopy() : null), [mode]);
 
@@ -126,6 +135,22 @@ function FleetDashboard() {
         icon: Wrench,
         text: `Jeszcze ${openIssues.length - 3} ${plural(openIssues.length - 3, "otwarta usterka", "otwarte usterki", "otwartych usterek")}`,
         to: "/usterki",
+      });
+
+    /* Zmiany z grafiku bez protokołu odbioru albo zdania. */
+    for (const m of missingDocs.slice(0, 3))
+      list.push({
+        icon: ClipboardText,
+        text: `Brak protokołu ${kindGenitive(m)}: ${plateOf.get(m.vehicleId) ?? "auto"}, ${shiftName(m)}`,
+        detail: drivers.find((d) => d.id === m.driverId)?.name,
+        to: "/protokoly",
+        tone: "amber",
+      });
+    if (missingDocs.length > 3)
+      list.push({
+        icon: ClipboardText,
+        text: `Jeszcze ${missingDocs.length - 3} ${plural(missingDocs.length - 3, "brakujący protokół", "brakujące protokoły", "brakujących protokołów")}`,
+        to: "/protokoly",
       });
 
     let toPay = 0;
@@ -219,6 +244,16 @@ function FleetDashboard() {
           tone: days < 0 ? "red" : "amber",
         });
       }
+      /* Serwis według przebiegu: najpilniejsza czynność każdego auta. */
+      const [service] = serviceStates(v, mileageOf(v, protocols, latest[v.id])?.km ?? null);
+      if (service && service.level !== "ok")
+        list.push({
+          icon: Wrench,
+          text: `${service.item.name || "Serwis"}: ${v.plate}`,
+          detail: leftText(service),
+          to: `/flota?id=${v.id}`,
+          tone: service.level === "due" ? "red" : "amber",
+        });
       const done = PREP_STEPS.filter((s) => v.prep[s.key]).length;
       if (done < PREP_STEPS.length)
         list.push({
@@ -241,7 +276,7 @@ function FleetDashboard() {
       });
 
     return list;
-  }, [entries, drivers, vehicles, params, inWeek, week, schedule, issues]);
+  }, [entries, drivers, vehicles, params, inWeek, week, schedule, issues, missingDocs, protocols, latest]);
 
   if (vehicles.length === 0 && drivers.length === 0) {
     return (
@@ -319,6 +354,7 @@ function FleetDashboard() {
       >
         <WeekSwitcher week={week} onChange={setWeek} />
       </PageHeader>
+      <PushHint />
 
       <WeekLedger
         week={week}
@@ -475,6 +511,7 @@ function FleetDashboard() {
    ------------------------------------------------------------------ */
 
 function DriverHome() {
+  const missing = useMissingProtocols();
   const meId = useSession((s) => s.meId);
   const drivers = useFleet((s) => s.drivers);
   const vehicles = useFleet((s) => s.vehicles);
@@ -512,6 +549,8 @@ function DriverHome() {
           Zgłoś usterkę
         </Link>
       </PageHeader>
+      <PushHint />
+      <MissingList list={missing} admin={false} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
         <Panel
           title="Najbliższe zmiany"
