@@ -9,6 +9,7 @@ import {
   Car,
   CloudCheck,
   CloudSlash,
+  ClipboardText,
   Gauge,
   GearSix,
   IdentificationCard,
@@ -23,6 +24,7 @@ import {
 import type { Icon } from "@phosphor-icons/react";
 import { cloudConfigured } from "../data/cloud";
 import { startIssuesLive, stopIssuesLive, useUnreadCount } from "../data/issues";
+import { resetProtocols } from "../data/protocols";
 import { leaveGuest, refreshAccount, signOut, useSession } from "../data/session";
 import { useFleet } from "../store/useFleet";
 import { Button, Panel, cn } from "../ui/kit";
@@ -38,16 +40,17 @@ const ITEMS: Record<string, Item> = {
   schedule: { to: "/grafik", label: "Grafik", icon: CalendarBlank },
   fleet: { to: "/flota", label: "Flota", icon: Car },
   issues: { to: "/usterki", label: "Usterki", icon: Wrench },
+  protocols: { to: "/protokoly", label: "Protokoły", icon: ClipboardText },
   drivers: { to: "/kierowcy", label: "Kierowcy", icon: IdentificationCard },
   pay: { to: "/rozliczenia", label: "Rozliczenia", icon: Receipt },
   calc: { to: "/kalkulator", label: "Kalkulator", icon: Calculator },
 };
 
-/* Admin widzi wszystko. Na telefonie kalkulator i usterki są w górnym pasku,
-   żeby dolna nawigacja miała pięć pozycji. Kierowca: podgląd i zgłaszanie usterek. */
-const ADMIN_SIDE = [ITEMS.home, ITEMS.schedule, ITEMS.fleet, ITEMS.issues, ITEMS.drivers, ITEMS.pay, ITEMS.calc];
+/* Admin widzi wszystko. Na telefonie kalkulator, usterki i protokoły są w górnym pasku,
+   żeby dolna nawigacja miała pięć pozycji. Kierowca: podgląd, usterki i protokoły aut. */
+const ADMIN_SIDE = [ITEMS.home, ITEMS.schedule, ITEMS.fleet, ITEMS.protocols, ITEMS.issues, ITEMS.drivers, ITEMS.pay, ITEMS.calc];
 const ADMIN_BOTTOM = [ITEMS.home, ITEMS.schedule, ITEMS.fleet, ITEMS.drivers, ITEMS.pay];
-const DRIVER_SIDE = [ITEMS.home, ITEMS.schedule, ITEMS.fleet, ITEMS.issues, { ...ITEMS.pay, label: "Moje rozliczenia" }];
+const DRIVER_SIDE = [ITEMS.home, ITEMS.schedule, ITEMS.fleet, ITEMS.protocols, ITEMS.issues, { ...ITEMS.pay, label: "Moje rozliczenia" }];
 const DRIVER_BOTTOM = [ITEMS.home, ITEMS.schedule, ITEMS.fleet, ITEMS.issues, ITEMS.pay];
 
 /** Liczba nieprzeczytanych rozmów przy ikonie usterek. */
@@ -93,7 +96,10 @@ export function Shell() {
   useEffect(() => {
     if (phase !== "ready" || role === "unlinked") return;
     startIssuesLive();
-    return () => stopIssuesLive();
+    return () => {
+      stopIssuesLive();
+      resetProtocols();
+    };
   }, [phase, role, mode, user]);
   const { active, at } = useIndicator(NAV, pathname);
   const bottom = useIndicator(BOTTOM, pathname);
@@ -106,7 +112,7 @@ export function Shell() {
   return (
     <div className="min-h-dvh md:pl-[84px] lg:pl-[240px]">
       {/* Panel boczny: szyna z ikonami na tablecie, pełny panel na komputerze */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[84px] flex-col border-r border-on-deep/6 bg-green-deep px-2.5 py-4 md:flex lg:w-[240px] lg:px-3">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[84px] flex-col overflow-y-auto border-r border-on-deep/6 bg-green-deep px-2.5 py-4 md:flex lg:w-[240px] lg:px-3">
         <Link to="/" className="flex items-center gap-2.5 rounded-control px-2 py-1.5 max-lg:justify-center">
           <Mark />
           <span className="display text-[1.125rem] text-on-deep max-lg:hidden">FlotBase</span>
@@ -161,9 +167,9 @@ export function Shell() {
           ))}
         </nav>
 
-        <div className="mt-auto flex flex-col gap-2">
+        <div className="mt-auto flex flex-col gap-2 pt-3">
           {demo ? (
-            <p className="rounded-control border border-on-deep/10 px-3 py-2.5 text-[0.75rem] leading-snug text-on-deep-2 max-lg:hidden">
+            <p className="rounded-control border border-on-deep/10 px-3 py-2.5 text-[0.75rem] leading-snug text-on-deep-2 max-lg:hidden [@media(max-height:46rem)]:hidden">
               Oglądasz dane przykładowe. Usuniesz je w ustawieniach.
             </p>
           ) : null}
@@ -190,7 +196,7 @@ export function Shell() {
       <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-bg/90 px-4 backdrop-blur-md md:hidden">
         <Link to="/" className="flex items-center gap-2.5">
           <Mark size={26} />
-          <span className="display text-[1.0625rem] text-ink">FlotBase</span>
+          <span className={cn("display text-[1.0625rem] text-ink", admin && "max-[28rem]:sr-only")}>FlotBase</span>
         </Link>
         <div className="flex items-center gap-1">
           <SyncDot />
@@ -210,6 +216,18 @@ export function Shell() {
               Dane przykładowe
             </Link>
           ) : null}
+          <NavLink
+            to="/protokoly"
+            aria-label="Protokoły aut"
+            className={({ isActive }) =>
+              cn(
+                "press flex h-10 w-10 items-center justify-center rounded-control",
+                isActive ? "bg-green-soft text-green-ink" : "text-ink-2 hover:bg-sunken",
+              )
+            }
+          >
+            <ClipboardText size={21} />
+          </NavLink>
           {admin ? (
             <NavLink
               to="/usterki"

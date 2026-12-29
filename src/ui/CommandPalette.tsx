@@ -6,6 +6,7 @@ import {
   CalendarBlank,
   Calculator,
   Car,
+  ClipboardText,
   GearSix,
   Gauge,
   IdentificationCard,
@@ -114,6 +115,7 @@ export function CommandPalette() {
         { id: "a-driver", group: "Akcje", label: "Dodaj kierowcę", keywords: "nowy zaproś", icon: Plus, to: "/kierowcy?nowe=1" },
       );
     }
+    list.push({ id: "a-protocol", group: "Akcje", label: "Odbierz albo zdaj auto", keywords: "protokół przebieg wyposażenie zdjęcia", icon: ClipboardText, to: "/protokoly/nowy" });
     list.push({ id: "a-issue", group: "Akcje", label: "Zgłoś usterkę", keywords: "awaria zepsute", icon: Wrench, to: "/usterki?nowe=1" });
 
     const pages: Array<[string, string, Icon, string?]> = admin
@@ -121,6 +123,7 @@ export function CommandPalette() {
           ["/", "Pulpit", Gauge, "wynik tydzień"],
           ["/grafik", "Grafik", CalendarBlank, "zmiany dniówki nocki"],
           ["/flota", "Flota", Car, "auta samochody przeglądy oc"],
+          ["/protokoly", "Protokoły", ClipboardText, "odbiór zdanie auta przebieg wyposażenie"],
           ["/usterki", "Usterki", Wrench, "awarie czat"],
           ["/kierowcy", "Kierowcy", IdentificationCard, "zaproszenia"],
           ["/rozliczenia", "Rozliczenia", Receipt, "wypłaty czynsze"],
@@ -131,6 +134,7 @@ export function CommandPalette() {
           ["/", "Pulpit", Gauge],
           ["/grafik", "Grafik", CalendarBlank, "zmiany"],
           ["/flota", "Flota", Car, "auta"],
+          ["/protokoly", "Protokoły", ClipboardText, "odbiór zdanie auta"],
           ["/usterki", "Usterki", Wrench],
           ["/rozliczenia", "Moje rozliczenia", Receipt, "wypłaty"],
           ["/ustawienia", "Konto", GearSix, "hasło motyw"],

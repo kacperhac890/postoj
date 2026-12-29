@@ -147,70 +147,96 @@ export function describeError(err: unknown): string {
 }
 
 /* ------------------------------------------------------------------
-   Zdjęcia usterek: prywatny magazyn, adresy ważne przez godzinę
+   Zdjęcia: prywatne magazyny, adresy ważne przez godzinę
    ------------------------------------------------------------------ */
 
-const PHOTO_BUCKET = "postoj-usterki";
 const URL_SECONDS = 3600;
-const urlCache = new Map<string, { url: string; until: number }>();
-let urlQueue = new Map<string, Array<(url: string | null) => void>>();
 
-async function flushUrlQueue() {
-  const batch = urlQueue;
-  urlQueue = new Map();
-  const found = new Map<string, string>();
-  try {
-    const { data } = await db().storage.from(PHOTO_BUCKET).createSignedUrls([...batch.keys()], URL_SECONDS);
-    for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) found.set(d.path, d.signedUrl);
-  } catch {
-    /* Bez adresu miejsce po zdjęciu pokazuje, że się nie wczytało. */
+/** Magazyn zdjęć (bucket): wysyłka, usuwanie, pobieranie i adresy do wyświetlenia. */
+function createPhotoStore(bucket: string) {
+  const cache = new Map<string, { url: string; until: number }>();
+  let queue = new Map<string, Array<(url: string | null) => void>>();
+
+  async function flush() {
+    const batch = queue;
+    queue = new Map();
+    const found = new Map<string, string>();
+    try {
+      const { data } = await db().storage.from(bucket).createSignedUrls([...batch.keys()], URL_SECONDS);
+      for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) found.set(d.path, d.signedUrl);
+    } catch {
+      /* Bez adresu miejsce po zdjęciu pokazuje, że się nie wczytało. */
+    }
+    /* Kilka minut zapasu, żeby adres nie wygasł w trakcie wczytywania. */
+    const until = Date.now() + (URL_SECONDS - 300) * 1000;
+    for (const [path, waiting] of batch) {
+      const url = found.get(path) ?? null;
+      if (url) cache.set(path, { url, until });
+      for (const resolve of waiting) resolve(url);
+    }
   }
-  /* Kilka minut zapasu, żeby adres nie wygasł w trakcie wczytywania. */
-  const until = Date.now() + (URL_SECONDS - 300) * 1000;
-  for (const [path, waiting] of batch) {
-    const url = found.get(path) ?? null;
-    if (url) urlCache.set(path, { url, until });
-    for (const resolve of waiting) resolve(url);
-  }
+
+  return {
+    async put(path: string, blob: Blob) {
+      const { error } = await db()
+        .storage.from(bucket)
+        .upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
+      if (error) throw error;
+    },
+    /** Sprzątanie plików. Niepowodzenie nie przerywa głównej czynności. */
+    async remove(paths: string[]) {
+      try {
+        for (let i = 0; i < paths.length; i += 500)
+          await db().storage.from(bucket).remove(paths.slice(i, i + 500));
+      } catch {
+        /* Plik zostaje w prywatnym magazynie, nikt poza szefem floty go nie zobaczy. */
+      }
+      for (const p of paths) cache.delete(p);
+    },
+    async download(path: string): Promise<Blob> {
+      const { data, error } = await db().storage.from(bucket).download(path);
+      if (error) throw error;
+      return data;
+    },
+    /** Adres zdjęcia. Prośby z jednej chwili (cała rozmowa) idą jednym zapytaniem. */
+    url(path: string, fresh = false): Promise<string | null> {
+      const hit = cache.get(path);
+      if (!fresh && hit && hit.until > Date.now()) return Promise.resolve(hit.url);
+      return new Promise((resolve) => {
+        if (queue.size === 0) window.setTimeout(() => void flush(), 0);
+        queue.set(path, [...(queue.get(path) ?? []), resolve]);
+      });
+    },
+    forget() {
+      cache.clear();
+    },
+  };
 }
 
+export type PhotoStore = ReturnType<typeof createPhotoStore>;
+
+/** Zdjęcia z protokołów zdania i odbioru auta. */
+export const protocolPhotos = createPhotoStore("postoj-protokoly");
+
+const issueStore = createPhotoStore("postoj-usterki");
+
+/** Zdjęcia usterek. */
 export const photoStore = {
+  ...issueStore,
   /** Wysyła zdjęcia do folderu zgłoszenia. Gdy jedno się nie uda, usuwa pozostałe. */
   async upload(owner: string, issueId: string, blobs: Blob[]): Promise<string[]> {
     const done: string[] = [];
     try {
       for (const blob of blobs) {
         const path = `${owner}/${issueId}/${crypto.randomUUID()}.jpg`;
-        const { error } = await db()
-          .storage.from(PHOTO_BUCKET)
-          .upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
-        if (error) throw error;
+        await issueStore.put(path, blob);
         done.push(path);
       }
       return done;
     } catch (err) {
-      await photoStore.remove(done);
+      await issueStore.remove(done);
       throw err;
     }
-  },
-  /** Sprzątanie plików. Niepowodzenie nie przerywa głównej czynności. */
-  async remove(paths: string[]) {
-    try {
-      for (let i = 0; i < paths.length; i += 500)
-        await db().storage.from(PHOTO_BUCKET).remove(paths.slice(i, i + 500));
-    } catch {
-      /* Plik zostaje w prywatnym magazynie, nikt poza szefem floty go nie zobaczy. */
-    }
-    for (const p of paths) urlCache.delete(p);
-  },
-  /** Adres zdjęcia. Prośby z jednej chwili (cała rozmowa) idą jednym zapytaniem. */
-  url(path: string, fresh = false): Promise<string | null> {
-    const hit = urlCache.get(path);
-    if (!fresh && hit && hit.until > Date.now()) return Promise.resolve(hit.url);
-    return new Promise((resolve) => {
-      if (urlQueue.size === 0) window.setTimeout(() => void flushUrlQueue(), 0);
-      urlQueue.set(path, [...(urlQueue.get(path) ?? []), resolve]);
-    });
   },
   /** Zdjęcia, które znikną razem ze zgłoszeniem, autem albo całą flotą. */
   async pathsOf(where: { issueId?: string; vehicleId?: string }): Promise<string[]> {
@@ -223,9 +249,6 @@ export const photoStore = {
     if (where.vehicleId) q = q.eq("postoj_issues.vehicle_id", where.vehicleId);
     const { data } = await q.limit(1000);
     return ((data ?? []) as unknown as Array<{ photos: string[] }>).flatMap((r) => r.photos);
-  },
-  forget() {
-    urlCache.clear();
   },
 };
 

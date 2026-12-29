@@ -11,6 +11,8 @@ import { Drivers } from "./pages/Drivers";
 import { Fleet } from "./pages/Fleet";
 import { Issues } from "./pages/Issues";
 import { Login, Splash } from "./pages/Login";
+import { NewProtocol } from "./pages/NewProtocol";
+import { Protocols } from "./pages/Protocols";
 import { Schedule } from "./pages/Schedule";
 import { Settings } from "./pages/Settings";
 import { Settlements } from "./pages/Settlements";
@@ -59,6 +61,9 @@ function App() {
           <Route path="flota" element={<Fleet />} />
           <Route path="usterki" element={<Issues />} />
           <Route path="usterki/:id" element={<Issues />} />
+          <Route path="protokoly" element={<Protocols />} />
+          <Route path="protokoly/nowy" element={<NewProtocol />} />
+          <Route path="protokoly/:id" element={<Protocols />} />
           <Route path="kierowcy" element={<AdminOnly><Drivers /></AdminOnly>} />
           <Route path="rozliczenia" element={<Settlements />} />
           <Route path="kalkulator" element={<AdminOnly><Calculator /></AdminOnly>} />

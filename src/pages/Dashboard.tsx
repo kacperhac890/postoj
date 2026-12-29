@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import {
+  ClipboardText,
   ArrowRight,
   CaretDown,
   CalendarBlank,
@@ -496,6 +497,13 @@ function DriverHome() {
         title={me ? `Cześć, ${me.name.split(" ")[0]}` : "Pulpit"}
         lead="Twoje zmiany w grafiku i ostatnie rozliczenie. Zmiany wprowadza szef floty."
       >
+        <Link
+          to="/protokoly/nowy"
+          className="press inline-flex h-10 items-center gap-2 rounded-control bg-green px-4 text-[0.9375rem] font-medium text-on-green hover:bg-green-hover"
+        >
+          <ClipboardText size={16} />
+          Odbierz lub zdaj auto
+        </Link>
         <Link
           to="/usterki?nowe=1"
           className="press inline-flex h-10 items-center gap-2 rounded-control border border-line-strong bg-surface px-4 text-[0.9375rem] font-medium text-ink hover:bg-sunken"

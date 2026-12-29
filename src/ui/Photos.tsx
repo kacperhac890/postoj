@@ -5,6 +5,7 @@ import { describeError, photoStore } from "../data/cloud";
 import { isCloudMode } from "../data/issues";
 import { MAX_PHOTOS, preparePhoto } from "../data/photos";
 import type { PreparedPhoto } from "../data/photos";
+import type { PhotoStore } from "../data/cloud";
 import { cn } from "./kit";
 import { Spinner } from "./motion";
 import { toast } from "./Toast";
@@ -185,7 +186,20 @@ export function PhotoTray({ picker, disabled }: { picker: PhotoPicker; disabled?
    Zdjęcia w rozmowie
    ------------------------------------------------------------------ */
 
-function Photo({ photo, alt, className }: { photo: string; alt: string; className: string }) {
+type UrlSource = Pick<PhotoStore, "url">;
+
+export function Photo({
+  photo,
+  alt,
+  className,
+  store = photoStore,
+}: {
+  photo: string;
+  alt: string;
+  className: string;
+  /** Skąd brać adres: domyślnie magazyn usterek. */
+  store?: UrlSource;
+}) {
   const local = photo.startsWith("data:");
   const [url, setUrl] = useState<string | null>(local ? photo : null);
   const [failed, setFailed] = useState(false);
@@ -194,7 +208,7 @@ function Photo({ photo, alt, className }: { photo: string; alt: string; classNam
   useEffect(() => {
     if (local) return;
     let alive = true;
-    void photoStore.url(photo).then((u) => {
+    void store.url(photo).then((u) => {
       if (!alive) return;
       setUrl(u);
       setFailed(!u);
@@ -202,7 +216,7 @@ function Photo({ photo, alt, className }: { photo: string; alt: string; classNam
     return () => {
       alive = false;
     };
-  }, [photo, local]);
+  }, [photo, local, store]);
 
   if (failed)
     return (
@@ -227,7 +241,7 @@ function Photo({ photo, alt, className }: { photo: string; alt: string; classNam
         /* Adres wygasł: prosimy raz o nowy. */
         if (local || retried.current) return setFailed(true);
         retried.current = true;
-        void photoStore.url(photo, true).then((u) => (u ? setUrl(u) : setFailed(true)));
+        void store.url(photo, true).then((u) => (u ? setUrl(u) : setFailed(true)));
       }}
     />
   );
@@ -260,7 +274,22 @@ export function PhotoGrid({ photos, from }: { photos: string[]; from: string }) 
   );
 }
 
-function Lightbox({ photos, start, from, onClose }: { photos: string[]; start: number; from: string; onClose: () => void }) {
+export function Lightbox({
+  photos,
+  start,
+  from,
+  labels,
+  store,
+  onClose,
+}: {
+  photos: string[];
+  start: number;
+  from: string;
+  /** Podpisy zdjęć, np. „Przód, strona kierowcy”. */
+  labels?: string[];
+  store?: UrlSource;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [at, setAt] = useState(start);
   const many = photos.length > 1;
@@ -293,6 +322,7 @@ function Lightbox({ photos, start, from, onClose }: { photos: string[]; start: n
         <Photo
           key={at}
           photo={photos[at]}
+          store={store}
           alt={`Zdjęcie ${at + 1} z ${photos.length}, ${from}`}
           className="max-h-full min-h-10 max-w-full min-w-10 rounded-control object-contain"
         />
@@ -300,6 +330,11 @@ function Lightbox({ photos, start, from, onClose }: { photos: string[]; start: n
       <button type="button" onClick={() => ref.current?.close()} aria-label="Zamknij" className={cn(round, "absolute top-3 right-3")}>
         <X size={20} />
       </button>
+      {labels?.[at] ? (
+        <span className="absolute top-5 left-4 max-w-[calc(100%-6rem)] rounded-full bg-black/45 px-3 py-1 text-[0.8125rem] font-medium text-white">
+          {labels[at]}
+        </span>
+      ) : null}
       {many ? (
         <>
           <button type="button" onClick={() => go(-1)} aria-label="Poprzednie" className={cn(round, "absolute bottom-4 left-4 sm:top-1/2 sm:bottom-auto")}>

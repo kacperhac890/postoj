@@ -1,4 +1,4 @@
-/* Zdjęcia usterek przed wysłaniem. Aparat w telefonie robi pliki po kilka MB
+/* Zdjęcia przed wysłaniem. Aparat w telefonie robi pliki po kilka MB
    z zapisanym miejscem zrobienia (GPS). Rysujemy je na nowo w mniejszym
    rozmiarze: wysyłka trwa chwilę, a dane o miejscu nie wychodzą z telefonu. */
 
@@ -37,27 +37,36 @@ async function decode(file: Blob): Promise<{ source: CanvasImageSource; width: n
   }
 }
 
-/** Zmniejsza zdjęcie do JPEG. `small`: tryb bez konta, gdzie zdjęcie musi się zmieścić w pamięci przeglądarki. */
+/** Rysuje źródło na nowo w mniejszym rozmiarze i zapisuje jako JPEG. */
+async function toJpeg(source: CanvasImageSource, width: number, height: number, small: boolean): Promise<Blob> {
+  const size = fitWithin(width, height, small ? 900 : 1600);
+  const canvas = document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Przeglądarka nie pozwala przygotować zdjęcia.");
+  /* JPEG nie ma przezroczystości: bez tła zrzut ekranu PNG miałby czarne dziury. */
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, size.width, size.height);
+  ctx.drawImage(source, 0, 0, size.width, size.height);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", small ? 0.65 : 0.82));
+  if (!blob) throw new Error("Nie udało się przygotować zdjęcia. Spróbuj z innym.");
+  return blob;
+}
+
+/** Zmniejsza zdjęcie z pliku. `small`: tryb bez konta, gdzie zdjęcie musi się zmieścić w pamięci przeglądarki. */
 export async function preparePhoto(file: Blob, small: boolean): Promise<Blob> {
   const { source, width, height, done } = await decode(file);
   try {
-    const size = fitWithin(width, height, small ? 900 : 1600);
-    const canvas = document.createElement("canvas");
-    canvas.width = size.width;
-    canvas.height = size.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Przeglądarka nie pozwala przygotować zdjęcia.");
-    /* JPEG nie ma przezroczystości: bez tła zrzut ekranu PNG miałby czarne dziury. */
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, size.width, size.height);
-    ctx.drawImage(source, 0, 0, size.width, size.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", small ? 0.65 : 0.82));
-    if (!blob) throw new Error("Nie udało się przygotować zdjęcia. Spróbuj z innym.");
-    return blob;
+    return await toJpeg(source, width, height, small);
   } finally {
     done();
   }
 }
+
+/** Klatka z podglądu aparatu. */
+export const photoFromVideo = (video: HTMLVideoElement, small: boolean) =>
+  toJpeg(video, video.videoWidth, video.videoHeight, small);
 
 export const toDataUrl = (blob: Blob) =>
   new Promise<string>((resolve, reject) => {
