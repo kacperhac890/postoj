@@ -359,7 +359,7 @@ function Thread({
   const groups = groupByDay(messages ?? []);
 
   return (
-    <section className="enter flex flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel lg:h-[calc(100dvh-8rem)] lg:min-h-[30rem]">
+    <section className="enter flex flex-col overflow-clip rounded-panel border border-line bg-surface shadow-panel lg:h-[calc(100dvh-11.5rem)] lg:min-h-[24rem]">
       <header className="shrink-0 border-b border-line px-4 py-3 md:px-5">
         <div className="flex items-center gap-2">
           <Link
@@ -416,7 +416,7 @@ function Thread({
         ) : null}
       </header>
 
-      <div className="min-h-[16rem] flex-1 overflow-y-auto px-4 py-4 md:px-5" aria-live="polite">
+      <div className="min-h-[16rem] flex-1 overflow-y-auto lg:min-h-0 px-4 py-4 md:px-5" aria-live="polite">
         {loadError ? (
           <p className="text-[0.875rem] text-red">{loadError}</p>
         ) : !messages ? (
@@ -437,10 +437,12 @@ function Thread({
             </div>
           ))
         )}
-        <div ref={end} />
+        {/* Zapas na telefonie: pod ostatnią wiadomością ma być widać pole pisania i aparat, nad dolną nawigacją. */}
+        <div ref={end} className="max-lg:scroll-mb-44" />
       </div>
 
-      <footer className="shrink-0 border-t border-line bg-surface px-3 py-3 md:px-4">
+      {/* Na telefonie pasek stoi nad dolną nawigacją także w długiej rozmowie (stąd overflow-clip wyżej). */}
+      <footer className="shrink-0 border-t border-line bg-surface px-3 py-3 max-lg:sticky max-lg:bottom-0 max-md:bottom-[calc(3.75rem+1px+env(safe-area-inset-bottom))] max-lg:z-10 md:px-4">
         {issue.status === "resolved" && side === "driver" ? (
           <p className="mb-2 px-1 text-[0.75rem] text-ink-3">
             Szef oznaczył usterkę jako naprawioną. Jeśli problem wrócił, napisz, a zgłoszenie otworzy się ponownie.
@@ -452,7 +454,7 @@ function Thread({
           </div>
         ) : null}
         <div className="flex items-end gap-2">
-          <PhotoButton picker={picker} disabled={sending} />
+          <PhotoButton picker={picker} disabled={sending} compact label="Zdjęcie" />
           <textarea
             ref={input}
             onPaste={picker.onPaste}

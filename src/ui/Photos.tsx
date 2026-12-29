@@ -101,7 +101,18 @@ export function usePhotoPicker(): PhotoPicker {
 }
 
 /** Przycisk z aparatem. Na telefonie system sam pyta: aparat czy galeria. */
-export function PhotoButton({ picker, disabled, label }: { picker: PhotoPicker; disabled?: boolean; label?: string }) {
+export function PhotoButton({
+  picker,
+  disabled,
+  label,
+  compact = false,
+}: {
+  picker: PhotoPicker;
+  disabled?: boolean;
+  label: string;
+  /** W pasku rozmowy: napis znika, gdy brakuje miejsca, zostaje ikona. */
+  compact?: boolean;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const full = picker.photos.length + picker.pending >= MAX_PHOTOS;
   return (
@@ -122,17 +133,15 @@ export function PhotoButton({ picker, disabled, label }: { picker: PhotoPicker; 
         type="button"
         onClick={() => input.current?.click()}
         disabled={disabled || full}
-        aria-label={label ? undefined : "Dodaj zdjęcia"}
+        aria-label={compact ? "Dodaj zdjęcia" : undefined}
         title={full ? `Najwyżej ${MAX_PHOTOS} zdjęcia w wiadomości` : "Dodaj zdjęcia"}
         className={cn(
-          "press inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-control font-medium disabled:pointer-events-none disabled:opacity-45",
-          label
-            ? "border border-line-strong bg-surface px-4 text-[0.9375rem] text-ink hover:bg-sunken"
-            : "w-10 text-ink-2 hover:bg-sunken hover:text-ink",
+          "press inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-control border border-line-strong bg-surface text-[0.9375rem] font-medium text-ink hover:bg-sunken disabled:pointer-events-none disabled:opacity-45",
+          compact ? "px-3" : "px-4",
         )}
       >
-        <Camera size={label ? 17 : 21} />
-        {label}
+        <Camera size={18} />
+        <span className={cn(compact && "max-sm:hidden lg:max-xl:hidden")}>{label}</span>
       </button>
     </>
   );

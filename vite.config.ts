@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { defineConfig } from "vitest/config";
 import { loadEnv } from "vite";
 import type { Plugin } from "vite";
@@ -47,13 +48,42 @@ function contentSecurityPolicy(supabaseUrl: string | undefined): Plugin {
   };
 }
 
+/* Numer wersji w adresach plików (index.js?v=…), także w importach między nimi.
+   Bez niego przeglądarka przez 10 minut po wdrożeniu bierze stary plik z pamięci,
+   nawet po odświeżeniu strony. Jeden numer dla wszystkich plików: nowy index.js
+   nigdy nie trafi na stary react.js. Serwer pomija ten dopisek, więc stary
+   index.html dalej działa. */
+function versionedAssets(): Plugin {
+  return {
+    name: "postoj-versions",
+    apply: "build",
+    enforce: "post",
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        const files = Object.values(bundle).sort((a, b) => a.fileName.localeCompare(b.fileName));
+        const hash = createHash("sha256");
+        for (const f of files) hash.update(f.fileName).update(f.type === "chunk" ? f.code : f.source);
+        const v = hash.digest("hex").slice(0, 10);
+        const names = files.filter((f) => /^assets\/.+\.(js|css)$/.test(f.fileName)).map((f) => f.fileName.slice("assets/".length));
+        const stamp = (text: string, dir: string) =>
+          names.reduce((t, n) => t.replaceAll(`"${dir}${n}"`, `"${dir}${n}?v=${v}"`), text);
+        for (const f of files) {
+          if (f.type === "chunk") f.code = stamp(f.code, "./");
+          else if (f.fileName === "index.html") f.source = stamp(String(f.source), "./assets/");
+        }
+      },
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   return {
     /* Ścieżki względne i adresy z krzyżykiem: ten sam build działa lokalnie
        i w podkatalogu GitHub Pages, bez konfiguracji i bez 404.html. */
     base: "./",
-    plugins: [react(), tailwindcss(), contentSecurityPolicy(env.VITE_SUPABASE_URL)],
+    plugins: [react(), tailwindcss(), contentSecurityPolicy(env.VITE_SUPABASE_URL), versionedAssets()],
     build: {
       rollupOptions: {
         output: {
