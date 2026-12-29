@@ -25,8 +25,11 @@ export const canSharePdf = () =>
   typeof navigator.canShare === "function" &&
   navigator.canShare({ files: [new File([], "a.pdf", { type: "application/pdf" })] });
 
-export async function sendSettlement(doc: SettlementDoc) {
-  const bytes = settlementPdf(doc, await loadPdfFonts());
+export const settlementBytes = async (doc: SettlementDoc) => settlementPdf(doc, await loadPdfFonts());
+
+/** Udostępnia albo zapisuje plik na tym urządzeniu. */
+export async function shareSettlement(doc: SettlementDoc) {
+  const bytes = await settlementBytes(doc);
   const file = new File([bytes], settlementFileName(doc), { type: "application/pdf" });
   if (canSharePdf()) {
     try {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Check, Info, Receipt, Warning } from "@phosphor-icons/react";
@@ -10,8 +10,11 @@ import { checkEntry, driverPlan } from "../domain/occupancy";
 import type { Check as EntryCheck, DriverPlan } from "../domain/occupancy";
 import { lastFullWeek, weekNumber } from "../domain/week";
 import { useSession } from "../data/session";
+import { loadSentMails } from "../data/settlementMail";
 import { MySettlements } from "./MySettlements";
 import { newId, useFleet } from "../store/useFleet";
+import type { SettlementDoc } from "../domain/settlementPdf";
+import { MailSettlementButton } from "../ui/MailSettlementButton";
 import { SettlementButton } from "../ui/SettlementButton";
 import { Sheet, useRetained } from "../ui/Sheet";
 import { toast } from "../ui/Toast";
@@ -69,6 +72,18 @@ function FleetSettlements() {
   const [week, setWeek] = useState(lastFullWeek);
   const [draft, setDraft] = useState<Entry | null>(null);
   const shown = useRetained(draft);
+
+  useEffect(() => {
+    void loadSentMails();
+  }, []);
+
+  const pdfOf = (e: Entry, name: string): SettlementDoc => ({
+    entry: e,
+    params,
+    driver: name,
+    plate: vehicles.find((v) => v.id === e.vehicleId)?.plate ?? null,
+    shifts: driverWeeks(schedule, e.week).get(e.driverId) ?? null,
+  });
 
   const plateOf = (id: string) => vehicles.find((v) => v.id === id)?.plate ?? "usunięte auto";
 
@@ -369,7 +384,7 @@ function FleetSettlements() {
                             Bez wypłaty
                           </span>
                         ) : (
-                          <span className="col-span-2 md:col-span-1 md:text-right">
+                          <span className="col-span-2 flex flex-wrap items-center gap-2 md:col-span-1 md:flex-col md:items-end md:gap-1.5">
                             <button
                               type="button"
                               role="switch"
@@ -386,6 +401,7 @@ function FleetSettlements() {
                               {l.entry.paid ? <Check size={13} weight="bold" className="check-pop" /> : null}
                               {l.entry.paid ? "Rozliczone" : "Do rozliczenia"}
                             </button>
+                            <MailSettlementButton size="sm" driver={l.driver} doc={() => pdfOf(l.entry!, l.driver.name)} />
                           </span>
                         )}
                       </>
@@ -457,17 +473,21 @@ function FleetSettlements() {
             </Button>
             <Button onClick={() => setDraft(null)}>Anuluj</Button>
             {!isNew && shown && shownDriver ? (
-              <SettlementButton
-                doc={{
-                  entry: shown,
-                  params,
-                  driver: shownDriver.name,
-                  plate: vehicles.find((v) => v.id === shown.vehicleId)?.plate ?? null,
-                  shifts: driverWeeks(schedule, shown.week).get(shown.driverId) ?? null,
-                }}
-                disabled={changed}
-                title={changed ? "Najpierw zapisz zmiany" : undefined}
-              />
+              <>
+                {shown.owner ? null : (
+                  <MailSettlementButton
+                    driver={shownDriver}
+                    doc={() => pdfOf(shown, shownDriver.name)}
+                    disabled={changed}
+                    title={changed ? "Najpierw zapisz zmiany" : undefined}
+                  />
+                )}
+                <SettlementButton
+                  doc={pdfOf(shown, shownDriver.name)}
+                  disabled={changed}
+                  title={changed ? "Najpierw zapisz zmiany" : undefined}
+                />
+              </>
             ) : null}
             {!isNew && shown ? (
               <Button

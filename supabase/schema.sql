@@ -1462,3 +1462,71 @@ exception when others then
   raise notice 'Przypomnienia nie są włączone (%): sprawdź rozszerzenie pg_cron.', sqlerrm;
 end;
 $$;
+
+-- ------------------------------------------------------------------
+-- Rozliczenia wysłane kierowcom e-mailem (funkcja Edge postoj-mail).
+-- Adres bierze baza z karty kierowcy, nie przeglądarka: funkcja nie wyśle
+-- nic poza kierowców floty tego, kto kliknął.
+-- ------------------------------------------------------------------
+create table if not exists public.postoj_settlement_mails (
+  id         bigint generated always as identity primary key,
+  owner      uuid not null references auth.users (id) on delete cascade,
+  entry_id   text not null,
+  email      text not null,
+  state      text not null default 'sending' check (state in ('sending', 'sent', 'failed')),
+  created_at timestamptz not null default now(),
+  foreign key (owner, entry_id) references public.postoj_entries (owner, id) on delete cascade
+);
+create index if not exists postoj_settlement_mails_owner on public.postoj_settlement_mails (owner, created_at desc);
+create index if not exists postoj_settlement_mails_entry on public.postoj_settlement_mails (owner, entry_id);
+
+alter table public.postoj_settlement_mails enable row level security;
+revoke all on public.postoj_settlement_mails from public, anon, authenticated;
+grant select on public.postoj_settlement_mails to authenticated;
+grant select, update on public.postoj_settlement_mails to service_role;
+drop policy if exists "read" on public.postoj_settlement_mails;
+create policy "read" on public.postoj_settlement_mails for select to authenticated
+  using (owner = (select auth.uid()) and (select public.postoj_is_admin()));
+
+-- Początek wysyłki: sprawdza uprawnienia i zwraca adresata. Najwyżej 200
+-- wysyłek na dobę z jednej floty, żeby skrzynka nie trafiła na listy spamu.
+create or replace function public.postoj_mail_start(p_entry text)
+returns table (mail_id bigint, email text, name text, week text, monday date, company text)
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  me uuid := auth.uid();
+  d record;
+  new_id bigint;
+begin
+  if me is null or not public.postoj_is_admin() then
+    raise exception 'Rozliczenia wysyła tylko szef floty.' using errcode = '42501';
+  end if;
+  select dr.email, dr.name, e.week, e.is_owner into d
+  from public.postoj_entries e
+  join public.postoj_drivers dr on dr.owner = e.owner and dr.id = e.driver_id
+  where e.owner = me and e.id = p_entry;
+  if not found then
+    raise exception 'Najpierw zapisz to rozliczenie.';
+  end if;
+  if d.is_owner then
+    raise exception 'Właściciel za kierownicą nie dostaje rozliczenia.';
+  end if;
+  if d.email = '' then
+    raise exception 'Wpisz adres e-mail w karcie kierowcy.';
+  end if;
+  -- Dwa kliknięcia naraz liczą się po kolei.
+  perform pg_advisory_xact_lock(hashtext('postoj_mail:' || me::text));
+  if (select count(*) from public.postoj_settlement_mails m
+      where m.owner = me and m.created_at > now() - interval '1 day') >= 200 then
+    raise exception 'Dzisiejszy limit 200 wysłanych rozliczeń jest wykorzystany. Spróbuj jutro.';
+  end if;
+  insert into public.postoj_settlement_mails (owner, entry_id, email)
+  values (me, p_entry, lower(d.email)) returning id into new_id;
+  return query select new_id, lower(d.email), d.name, d.week, to_date(d.week, 'IYYY-"W"IW'),
+    coalesce((select left(btrim(s.params ->> 'companyName'), 80) from public.postoj_settings s where s.owner = me), '');
+end;
+$$;
+revoke execute on function public.postoj_mail_start(text) from public, anon;
+grant execute on function public.postoj_mail_start(text) to authenticated;

@@ -131,8 +131,11 @@ Pliki: `src/domain/service.ts`, `src/ui/ServiceEditor.tsx`.
 
 ## Rozliczenie PDF
 
-Przycisk w karcie rozliczenia, u szefa floty i u kierowcy. Na telefonie otwiera udostępnianie (WhatsApp, SMS,
-e-mail), na komputerze zapisuje plik. Kierowca widzi tylko swoje pozycje, bez ZUS pracodawcy, paliwa i marży.
+„Wyślij PDF” przy kierowcy (lista i karta rozliczenia) wysyła plik od razu na adres z karty kierowcy. Wysyła
+funkcja Edge `postoj-mail` ze skrzynki `powiadomienia@flotbase.pl`, a odpowiedź kierowcy trafia na adres konta
+szefa floty. Adresata ustala baza (`postoj_mail_start`), nie przeglądarka, najwyżej 200 wysyłek na dobę z floty.
+Wysłane rozliczenia są w `postoj_settlement_mails`, a ponowna wysyłka wymaga potwierdzenia. Obok jest przycisk
+pliku (także u kierowcy): na telefonie otwiera udostępnianie, na komputerze zapisuje. Kierowca widzi tylko swoje pozycje, bez ZUS pracodawcy, paliwa i marży.
 Pozycje na ekranie kierowcy i w PDF liczy ta sama funkcja (`src/domain/statement.ts`). PDF powstaje
 w przeglądarce, bez biblioteki (`src/domain/pdf.ts`), czcionką Archivo z polskimi znakami (`src/assets`).
 
@@ -159,8 +162,10 @@ Pliki: `src/data/push.ts`, `public/sw.js`, `supabase/functions/postoj-push/index
    wyłącz weryfikację JWT („Verify JWT”): funkcja sama sprawdza uprawnienia w bazie.
 3. Tak samo druga funkcja, nazwa `postoj-push`, plik `supabase/functions/postoj-push/index.ts`, też z wyłączonym
    „Verify JWT”. Nie wymaga wpisywania żadnych kluczy.
-4. Authentication → Sign In / Providers: wyłącz „Allow new users to sign up”. Zaproszenia działają dalej.
-5. Wbudowana poczta Supabase wysyła tylko do członków zespołu projektu i kilka e-maili na godzinę.
+4. Trzecia funkcja, nazwa `postoj-mail`, plik `supabase/functions/postoj-mail/index.ts`, też z wyłączonym
+   „Verify JWT”. W Edge Functions → Secrets dodaj `SMTP_PASSWORD` (hasło skrzynki `powiadomienia@flotbase.pl`).
+5. Authentication → Sign In / Providers: wyłącz „Allow new users to sign up”. Zaproszenia działają dalej.
+6. Wbudowana poczta Supabase wysyła tylko do członków zespołu projektu i kilka e-maili na godzinę.
    Żeby zaproszenia e-mailem docierały, ustaw własny SMTP (Authentication → Emails → SMTP), albo używaj
    „Skopiuj link”.
 
