@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 import { CaretDown } from "@phosphor-icons/react";
+import { SlideTitle } from "../layout/PageSlide";
 
 export const cn = (...parts: Array<string | false | null | undefined>) =>
   parts.filter(Boolean).join(" ");
@@ -125,8 +126,10 @@ export function PageHeader({
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 md:mb-8">
       <div className="min-w-0">
-        <h1 className="display text-[1.75rem] leading-[1.1] text-ink md:text-[2.25rem]">{title}</h1>
-        {lead ? <p className="mt-2 max-w-[62ch] text-[0.9375rem] leading-relaxed text-pretty text-ink-2">{lead}</p> : null}
+        <h1 className="display text-[1.75rem] leading-[1.1] text-ink md:text-[2.25rem]">
+          <SlideTitle>{title}</SlideTitle>
+        </h1>
+        {lead ? <p className="page-lead mt-2 max-w-[62ch] text-[0.9375rem] leading-relaxed text-pretty text-ink-2">{lead}</p> : null}
       </div>
       {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
     </header>

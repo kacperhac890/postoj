@@ -17,12 +17,16 @@ describe("wysyłanie protokołu", { timeout: 30_000 }, () => {
   const uploads = () => calls.filter((c) => c.method === "POST" && c.path.startsWith(store)).map((c) => c.path.slice(store.length));
   let failAt = 0;
   let lostReply = false;
+  let failCopy = 0;
+  let copies = 0;
 
   beforeEach(() => {
     vi.resetModules();
     calls.length = 0;
     failAt = 0;
     lostReply = false;
+    failCopy = 0;
+    copies = 0;
     vi.stubEnv("VITE_SUPABASE_URL", "https://test.supabase.co");
     vi.stubEnv("VITE_SUPABASE_ANON_KEY", "test-key");
     const memory = new Map<string, string>();
@@ -45,6 +49,8 @@ describe("wysyłanie protokołu", { timeout: 30_000 }, () => {
         if (lostReply) throw new TypeError("Failed to fetch");
         return new Response(null, { status: 201 });
       }
+      if (method === "POST" && url.pathname.endsWith("/object/copy") && ++copies === failCopy) throw new TypeError("Failed to fetch");
+      if (method === "PATCH") saved = { ...saved, ...body, edited_at: "2026-12-29T11:00:00+00:00" };
       if (url.pathname.endsWith("/postoj_protocols")) return Response.json(saved ? [saved] : []);
       return Response.json({ Id: "1", Key: "k" });
     });
@@ -106,5 +112,43 @@ describe("wysyłanie protokołu", { timeout: 30_000 }, () => {
     const { useSession } = await import("./session");
     useSession.setState({ user: { id: OWNER, email: "y@example.com" } });
     expect(m.ownDraft()).toBeNull();
+  });
+
+  const removed = () => calls.filter((c) => c.method === "DELETE").flatMap((c) => (c.body as { prefixes: string[] }).prefixes);
+
+  it("poprawka przebiegu nie rusza zdjęć", async () => {
+    const m = await setup();
+    await m.submitDraft(() => undefined);
+    const p = m.useProtocols.getState().list[0];
+    await m.correctProtocol(p, { kind: "odbior", vehicleId: "v1", mileage: 24000, equipment: [], note: "" });
+    expect(copies).toBe(0);
+    expect(removed()).toEqual([]);
+    expect(m.useProtocols.getState().list[0]).toMatchObject({ mileage: 24000, equipment: [], photos: p.photos });
+  });
+
+  it("zmiana rodzaju kopiuje zdjęcia pod nową nazwę, a stare usuwa dopiero po zapisie", async () => {
+    const m = await setup();
+    await m.submitDraft(() => undefined);
+    const p = m.useProtocols.getState().list[0];
+    const next = await m.correctProtocol(p, { kind: "zdanie", vehicleId: "v1", mileage: 23185, equipment: [], note: "" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(copies).toBe(5);
+    for (const x of next.photos) expect(x.src).toContain("_zdanie_");
+    expect(next.photos.map((x) => x.slot)).toEqual(p.photos.map((x) => x.slot));
+    expect(removed().sort()).toEqual(p.photos.map((x) => x.src).sort());
+    expect(calls.findIndex((c) => c.method === "PATCH")).toBeLessThan(calls.findIndex((c) => c.method === "DELETE"));
+  });
+
+  it("przerwana poprawka zostawia stare zdjęcia i protokół bez zmian", async () => {
+    const m = await setup();
+    await m.submitDraft(() => undefined);
+    const p = m.useProtocols.getState().list[0];
+    failCopy = 3;
+    await expect(m.correctProtocol(p, { kind: "zdanie", vehicleId: "v1", mileage: 1, equipment: [], note: "" })).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    for (const x of p.photos) expect(removed()).not.toContain(x.src);
+    expect(removed()).toHaveLength(5);
+    expect(m.useProtocols.getState().list[0]).toEqual(p);
   });
 });

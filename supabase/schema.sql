@@ -764,9 +764,10 @@ create policy "postoj usterki delete" on storage.objects for delete to authentic
 -- Protokoły zdania i odbioru auta
 -- ------------------------------------------------------------------
 -- Kierowca odbiera albo zdaje auto: zdjęcia, przebieg, wyposażenie.
--- Protokół to dowód, więc po zapisaniu nikt go nie zmieni; szef floty może
--- go tylko usunąć. Rejestracja i nazwisko są przepisane do protokołu:
--- usunięcie auta albo kierowcy (także import kopii) go nie kasuje.
+-- Kierowca nie zmieni zapisanego protokołu. Szef floty może poprawić pomyłkę
+-- albo go usunąć, a pierwszy wpis zostaje w kolumnie original. Rejestracja
+-- i nazwisko są przepisane do protokołu: usunięcie auta albo kierowcy
+-- (także import kopii) go nie kasuje.
 create table if not exists public.postoj_protocols (
   id          uuid primary key default gen_random_uuid(),
   owner       uuid not null references auth.users (id) on delete cascade,
@@ -788,6 +789,9 @@ create table if not exists public.postoj_protocols (
   foreign key (owner, vehicle_id) references public.postoj_vehicles (owner, id) on delete set null (vehicle_id),
   foreign key (owner, driver_id) references public.postoj_drivers (owner, id) on delete set null (driver_id)
 );
+-- Poprawka szefa floty: kiedy i co było wpisane na początku.
+alter table public.postoj_protocols add column if not exists edited_at timestamptz;
+alter table public.postoj_protocols add column if not exists original jsonb;
 create index if not exists postoj_protocols_owner on public.postoj_protocols (owner, created_at desc);
 create index if not exists postoj_protocols_author on public.postoj_protocols (created_by, created_at desc);
 
@@ -876,10 +880,64 @@ drop trigger if exists before_insert on public.postoj_protocols;
 create trigger before_insert before insert on public.postoj_protocols
   for each row execute function public.postoj_protocol_before_insert();
 
+-- Poprawka szefa floty: rodzaj, auto, przebieg, wyposażenie i uwagi.
+-- Zdjęć nie da się podmienić, zmienia się najwyżej ich folder i nazwa.
+create or replace function public.postoj_protocol_before_update()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  new.note := btrim(new.note);
+  -- Bez zmiany treści: usunięte auto, kierowca albo konto (klucze obce).
+  if (new.kind, new.mileage, new.equipment, new.note, new.folder, new.photos)
+       is not distinct from (old.kind, old.mileage, old.equipment, old.note, old.folder, old.photos)
+     and (new.vehicle_id is null or new.vehicle_id is not distinct from old.vehicle_id) then
+    return new;
+  end if;
+  new.vehicle_id := coalesce(new.vehicle_id, old.vehicle_id);
+  if new.vehicle_id is distinct from old.vehicle_id then
+    select v.plate into new.plate from public.postoj_vehicles v where v.owner = new.owner and v.id = new.vehicle_id;
+    if new.plate is null then
+      raise exception 'Nie ma takiego auta w tej flocie.' using errcode = '22023';
+    end if;
+    if new.folder is distinct from public.postoj_plate_key(new.plate) || '_' || right(old.folder, 10) then
+      raise exception 'Folder ze zdjęciami nie pasuje do auta.' using errcode = '22023';
+    end if;
+  elsif new.folder is distinct from old.folder then
+    raise exception 'Folder ze zdjęciami nie pasuje do auta.' using errcode = '22023';
+  end if;
+  -- Te same ujęcia w tej samej kolejności, w dobrym folderze i z dobrym rodzajem w nazwie.
+  if cardinality(new.photos) <> cardinality(old.photos) or exists (
+    select 1 from unnest(new.photos, old.photos) as t(p, q)
+    where p is null
+       or not starts_with(p, new.owner::text || '/' || new.folder || '/')
+       or split_part(split_part(p, '/', 3), '_', 2) <> new.kind
+       or split_part(split_part(p, '/', 3), '_', 1) <> split_part(split_part(q, '/', 3), '_', 1)
+       or split_part(split_part(p, '/', 3), '_', 3) <> split_part(split_part(q, '/', 3), '_', 3)
+       or not exists (select 1 from storage.objects o where o.bucket_id = 'postoj-protokoly' and o.name = p)
+  ) or exists (select 1 from public.postoj_protocols r
+               where r.owner = new.owner and r.id <> new.id and r.photos && new.photos) then
+    raise exception 'Protokół zmienił się w międzyczasie. Odśwież stronę i popraw go jeszcze raz.' using errcode = '22023';
+  end if;
+  new.edited_at := now();
+  new.original := coalesce(old.original, jsonb_build_object(
+    'kind', old.kind, 'plate', old.plate, 'mileage', old.mileage,
+    'equipment', to_jsonb(old.equipment), 'note', old.note));
+  return new;
+end;
+$$;
+revoke execute on function public.postoj_protocol_before_update() from public, anon, authenticated;
+
+drop trigger if exists before_update on public.postoj_protocols;
+create trigger before_update before update on public.postoj_protocols
+  for each row execute function public.postoj_protocol_before_update();
+
 alter table public.postoj_protocols enable row level security;
 drop policy if exists "read" on public.postoj_protocols;
 drop policy if exists "write" on public.postoj_protocols;
 drop policy if exists "admin deletes" on public.postoj_protocols;
+drop policy if exists "admin corrects" on public.postoj_protocols;
 create policy "read" on public.postoj_protocols for select to authenticated
   using (((select auth.uid()) = owner and (select public.postoj_is_admin()))
          or (created_by = (select auth.uid()) and owner in (select m.owner from public.postoj_my_driver() m)));
@@ -889,9 +947,13 @@ create policy "write" on public.postoj_protocols for insert to authenticated
                    or owner in (select m.owner from public.postoj_my_driver() m)));
 create policy "admin deletes" on public.postoj_protocols for delete to authenticated
   using ((select auth.uid()) = owner and (select public.postoj_is_admin()));
+create policy "admin corrects" on public.postoj_protocols for update to authenticated
+  using ((select auth.uid()) = owner and (select public.postoj_is_admin()))
+  with check ((select auth.uid()) = owner and (select public.postoj_is_admin()));
 revoke all on public.postoj_protocols from anon;
 revoke all on public.postoj_protocols from authenticated;
 grant select, insert, delete on public.postoj_protocols to authenticated;
+grant update (kind, vehicle_id, mileage, equipment, note, folder, photos) on public.postoj_protocols to authenticated;
 
 -- Prywatny magazyn zdjęć z protokołów. Ścieżka:
 -- właściciel floty / ZS5093L_2026-12-29 / 14-05_odbior_przod-lewy_1a2b3c4d.jpg
@@ -903,7 +965,8 @@ on conflict (id) do update
       allowed_mime_types = excluded.allowed_mime_types;
 
 -- Czy zalogowany może dodać taki plik: własna flota, folder istniejącego auta
--- z dzisiejszą datą, poprawna nazwa i limit na godzinę.
+-- z dzisiejszą datą, poprawna nazwa i limit na godzinę. Szef floty, który
+-- poprawia protokół, kopiuje zdjęcia także do folderu z datą tego protokołu.
 create or replace function public.postoj_protocol_upload_ok(p_name text)
 returns boolean
 language plpgsql stable security definer
@@ -920,10 +983,18 @@ begin
           or exists (select 1 from public.postoj_my_driver() m where m.owner::text = part[1])) then
     return false;
   end if;
-  if not public.postoj_folder_date_ok(part[2]) or not exists (
+  if not public.postoj_folder_date_ok(part[2]) and not (part[1] = auth.uid()::text and exists (
+    select 1 from public.postoj_protocols p
+    where p.owner = auth.uid() and right(p.folder, 10) = right(part[2], 10)
+  )) then
+    return false;
+  end if;
+  if not exists (
     select 1 from public.postoj_vehicles v
     where v.owner::text = part[1] and part[2] = public.postoj_plate_key(v.plate) || '_' || right(part[2], 10)
-  ) then
+  ) and not (part[1] = auth.uid()::text and exists (
+    select 1 from public.postoj_protocols p where p.owner = auth.uid() and p.folder = part[2]
+  )) then
     return false;
   end if;
   return (select count(*) from storage.objects o
@@ -937,12 +1008,15 @@ grant execute on function public.postoj_protocol_upload_ok(text) to authenticate
 drop policy if exists "postoj protokoly read" on storage.objects;
 drop policy if exists "postoj protokoly upload" on storage.objects;
 drop policy if exists "postoj protokoly delete" on storage.objects;
--- Odczyt: szef całą swoją flotę, kierowca zdjęcia, które sam zrobił.
+-- Odczyt: szef całą swoją flotę, kierowca zdjęcia, które sam zrobił, i zdjęcia
+-- ze swoich protokołów (po poprawce szefa plik jest nowy i należy do szefa).
 create policy "postoj protokoly read" on storage.objects for select to authenticated
   using (bucket_id = 'postoj-protokoly' and (
     ((storage.foldername(name))[1] = (select auth.uid())::text and (select public.postoj_is_admin()))
     or (owner_id = (select auth.uid())::text
-        and (storage.foldername(name))[1] in (select m.owner::text from public.postoj_my_driver() m))));
+        and (storage.foldername(name))[1] in (select m.owner::text from public.postoj_my_driver() m))
+    or exists (select 1 from public.postoj_protocols p
+               where p.created_by = (select auth.uid()) and objects.name = any (p.photos))));
 create policy "postoj protokoly upload" on storage.objects for insert to authenticated
   with check (bucket_id = 'postoj-protokoly' and public.postoj_protocol_upload_ok(name));
 -- Usuwanie: szef w swojej flocie, autor tylko plik spoza zapisanych protokołów.

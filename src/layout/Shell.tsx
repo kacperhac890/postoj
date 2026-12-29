@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
@@ -32,6 +32,7 @@ import { PageSkeleton, Spinner } from "../ui/motion";
 import { setThemePref, useTheme } from "../ui/theme";
 import { CommandPalette, PALETTE_SHORTCUT, openPalette } from "../ui/CommandPalette";
 import { Mark } from "./Mark";
+import { useSlide } from "./PageSlide";
 
 type Item = { to: string; label: string; icon: Icon };
 
@@ -104,15 +105,18 @@ export function Shell() {
   const { active, at } = useIndicator(NAV, pathname);
   const bottom = useIndicator(BOTTOM, pathname);
 
-  /* Nowy ekran zaczyna się od góry, bez animowanego przewijania. */
-  useEffect(() => {
+  const slide = useSlide();
+
+  /* Nowy ekran zaczyna się od góry, bez animowanego przewijania. Przed
+     narysowaniem, żeby wjeżdżał już przewinięty. */
+  useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [pathname]);
 
   return (
     <div className="min-h-dvh md:pl-[84px] lg:pl-[240px]">
       {/* Panel boczny: szyna z ikonami na tablecie, pełny panel na komputerze */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[84px] flex-col overflow-y-auto border-r border-on-deep/6 bg-green-deep px-2.5 py-4 md:flex lg:w-[240px] lg:px-3">
+      <aside className="stay-side fixed inset-y-0 left-0 z-30 hidden w-[84px] flex-col overflow-y-auto border-r border-on-deep/6 bg-green-deep px-2.5 py-4 md:flex lg:w-[240px] lg:px-3">
         <Link to="/" className="flex items-center gap-2.5 rounded-control px-2 py-1.5 max-lg:justify-center">
           <Mark />
           <span className="display text-[1.125rem] text-on-deep max-lg:hidden">FlotBase</span>
@@ -193,7 +197,7 @@ export function Shell() {
       </aside>
 
       {/* Górny pasek: telefon */}
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-bg/90 px-4 backdrop-blur-md md:hidden">
+      <header className="stay-top sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-bg/90 px-4 backdrop-blur-md md:hidden">
         <Link to="/" className="flex items-center gap-2.5">
           <Mark size={26} />
           <span className={cn("display text-[1.0625rem] text-ink", admin && "max-[28rem]:sr-only")}>FlotBase</span>
@@ -280,7 +284,7 @@ export function Shell() {
         ) : role === "unlinked" ? (
           <Unlinked />
         ) : (
-          <div key={pathname} className="page">
+          <div key={pathname} className={slide ? "slid" : "page"}>
             <Outlet />
           </div>
         )}
@@ -291,7 +295,7 @@ export function Shell() {
       {/* Dolna nawigacja: telefon */}
       <nav
         aria-label="Główna nawigacja"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+        className="stay-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
       >
         <div className="relative grid" style={{ gridTemplateColumns: `repeat(${BOTTOM.length}, minmax(0, 1fr))` }}>
           <span

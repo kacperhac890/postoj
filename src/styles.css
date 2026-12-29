@@ -269,6 +269,103 @@ dialog.sheet:not([open])::backdrop {
   animation: enter 240ms var(--ease-out) both;
 }
 
+/* Przejście między zakładkami. Nowy ekran wjeżdża z prawej na stary, a stary
+   odsuwa się wolniej i ciemnieje. Powrót to ten sam ruch od tyłu: bieżący
+   zjeżdża i odsłania poprzedni. Menu i paski stoją w miejscu. */
+[data-slide] .stay-side {
+  view-transition-name: side;
+}
+[data-slide] .stay-top {
+  view-transition-name: top;
+}
+[data-slide] .stay-bottom {
+  view-transition-name: bottom;
+}
+[data-slide] .stay-toasts {
+  view-transition-name: toasts;
+}
+/* Klik przechodzi do strony, gdzie łapie go clickThrough (PageSlide.tsx). */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-image-pair(root) {
+  background: oklch(0.12 0.02 158);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation-duration: 600ms;
+  animation-timing-function: cubic-bezier(0.76, 0, 0.18, 1);
+  animation-fill-mode: both;
+}
+::view-transition-old(side),
+::view-transition-old(top),
+::view-transition-old(bottom),
+::view-transition-old(toasts) {
+  display: none;
+}
+::view-transition-new(side),
+::view-transition-new(top),
+::view-transition-new(bottom),
+::view-transition-new(toasts) {
+  animation: none;
+}
+[data-slide="forward"]::view-transition-old(root) {
+  animation-name: sheet-under;
+}
+[data-slide="forward"]::view-transition-new(root) {
+  animation-name: sheet-over;
+}
+[data-slide="back"]::view-transition-old(root) {
+  z-index: 1;
+  animation-name: sheet-over;
+  animation-direction: reverse;
+}
+[data-slide="back"]::view-transition-new(root) {
+  animation-name: sheet-under;
+  animation-direction: reverse;
+}
+@keyframes sheet-over {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes sheet-under {
+  from {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: translateX(-24%);
+    opacity: 0.35;
+  }
+}
+
+/* Tytuł nowego ekranu: litery wchodzą od lewej, wąskie i rozstrzelone,
+   i składają się w napis. Opis pojawia się po nim. */
+.title-letters {
+  display: block;
+  overflow-x: clip;
+}
+.title-letter {
+  display: inline-block;
+  transform-origin: left center;
+  animation: letter-in 520ms var(--ease-out) both;
+  animation-delay: calc(260ms + min(var(--i), 24) * 26ms);
+}
+@keyframes letter-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(0.35em + min(var(--i), 14) * 0.09em)) scaleX(0.35);
+  }
+}
+.slid .page-lead {
+  animation: enter 380ms var(--ease-out) 460ms both;
+}
+
 /* Wiersze list wchodzą jeden po drugim, najwyżej kilkanaście opóźnień. */
 @keyframes rise {
   from {
@@ -334,6 +431,56 @@ dialog.sheet:not([open])::backdrop {
     transform: rotate(360deg);
   }
 }
+/* Wynik wysyłki (SendStatus.tsx): kółko, które domyka się w ptaszka albo X. */
+.send-status {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
+.send-status[open] {
+  animation: fade-in 180ms ease-out;
+}
+/* Przy powrocie do listy gaśnie nad wjeżdżającym ekranem. */
+[data-slide] .send-status {
+  view-transition-name: send-status;
+}
+.send-ring {
+  transform-origin: 48px 48px;
+}
+.send-ring.is-turning {
+  animation: spin 1.1s linear infinite;
+}
+.send-arc {
+  transition:
+    stroke-dashoffset 420ms var(--ease-out),
+    stroke 200ms ease;
+}
+.send-draw {
+  stroke-dasharray: 1 1;
+  animation: draw 340ms var(--ease-out) 200ms both;
+}
+.send-draw.second {
+  animation-delay: 320ms;
+}
+@keyframes draw {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  to {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+.send-shake {
+  animation: shake 320ms ease-in-out 420ms;
+}
+
 .spin {
   animation: spin 700ms linear infinite;
 }
@@ -399,13 +546,18 @@ dialog.sheet:not([open])::backdrop {
     transition-duration: 1ms !important;
     animation-duration: 1ms !important;
   }
+  .send-draw,
+  .send-shake,
+  .title-letter,
+  .slid .page-lead,
   .stagger-item,
   .bar-grow,
   .bar-rise,
   .splash-mark {
     animation-delay: 0ms !important;
   }
-  .spin {
+  .spin,
+  .send-ring.is-turning {
     animation-duration: 1.2s !important;
   }
   dialog.sheet:not([open]) {

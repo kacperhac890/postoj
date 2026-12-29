@@ -101,13 +101,17 @@ przebieg, zaznacza wyposażenie i ewentualnie dopisuje uwagi. Wszystkie zdjęcia
 aparat działa w aplikacji i prowadzi przez kolejne ujęcia, a obok jest przycisk aparatu telefonu (zdjęcia
 z galerii celowo nie są proponowane). Szkic zostaje w pamięci przy przechodzeniu między ekranami, ale nie po
 zamknięciu strony. Po zerwanym połączeniu druga próba wysyła tylko brakujące zdjęcia.
+Wysyłka kończy się ptaszkiem i powrotem do listy protokołów albo znakiem X z przyczyną i ponowieniem.
 
 - **Foldery:** zdjęcia leżą w prywatnym magazynie Supabase `postoj-protokoly`, w folderze
   `rejestracja_data`, np. `ZS5093L_2026-12-29/14-05_odbior_przod-lewy_1a2b3c4d.jpg`. Przycisk
   „Pobierz folder (ZIP)” zapisuje cały folder na dysku razem z opisem w pliku tekstowym.
 - **Kto co widzi:** szef floty wszystkie protokoły swojej floty, kierowca tylko swoje. Podpis, rejestrację
-  i czas ustawia baza. Zapisanego protokołu nikt nie zmieni, usunąć może go tylko szef floty. Protokoły
-  zostają po usunięciu auta albo kierowcy.
+  i czas ustawia baza. Protokoły zostają po usunięciu auta albo kierowcy.
+- **Poprawki:** kierowca nie zmieni zapisanego protokołu. Szef floty może poprawić rodzaj, auto, przebieg,
+  wyposażenie i uwagi albo usunąć protokół. Zdjęć nie da się podmienić, a po zmianie auta przechodzą do
+  folderu z nową rejestracją. Przy protokole zostaje data poprawki i to, co było wpisane na początku (widzi to
+  też kierowca).
 - **Miejsce:** jeden protokół to około 1,5 MB, a darmowy plan Supabase ma 1 GB na pliki.
 
 ### Wdrożenie (po każdej zmianie tych plików)
@@ -157,6 +161,7 @@ właściciel floty o zarządzaniu flotą. Poczta wychodzi z `powiadomienia@flotb
 
 ## Poruszanie się po aplikacji
 
+- **Przejścia między zakładkami:** nowy ekran wjeżdża z prawej, a powrót do wcześniejszej zakładki zsuwa bieżący (kolejność jak w menu). Klik w menu w trakcie ruchu działa od razu. Przy włączonym w systemie ograniczeniu ruchu i w starszych przeglądarkach ekran po prostu się pojawia. Kod: `src/layout/PageSlide.tsx` i `src/styles.css`.
 - **Wyszukiwarka:** `Ctrl+K` (na Macu `Cmd+K`) albo `/` z dowolnego ekranu, przycisk „Szukaj” w panelu bocznym, lupa w górnym pasku na telefonie. Znajduje ekrany, auta (po rejestracji, także bez spacji, np. `zs50`), kierowców, otwarte usterki i akcje: wpisz rozliczenie, dodaj auto, dodaj kierowcę, odbierz albo zdaj auto, zgłoś usterkę. Strzałki wybierają, Enter otwiera. Konto kierowcy widzi tylko ekrany, usterki i protokoły.
 - **Linki do kart:** `#/flota?id=…` i `#/kierowcy?id=…` otwierają kartę auta lub kierowcy, `?nowe=1` pusty formularz. Parametr znika z adresu po otwarciu.
 - **Obłożenie aut:** panel „Obłożenie aut” na pulpicie liczy się z grafiku, nie z rozliczeń: obsadzone zmiany razy długość zmiany (Ustawienia, „Grafik i obłożenie aut”), na tle 14 zmian w tygodniu. Jest znane od razu, zanim wpiszesz rozliczenia, i każda zmiana trafia na auto, którym kierowca faktycznie jechał. Godziny online z rozliczeń rozdzielamy na auta według zmian kierowcy i porównujemy z czasem zmian oraz z celem godzin online na auto. Rozwijana lista pokazuje każde auto: godziny z grafiku, zmiany z 14 i godziny online. Auta obsadzone w mniej niż 60% zmian są bursztynowe. Klik w auto otwiera jego kartę.

@@ -1,4 +1,4 @@
-import { toIso } from "./format";
+import { num, toIso } from "./format";
 
 /* Protokół zdania i odbioru auta: jakie zdjęcia, jakie wyposażenie i jak
    nazywają się foldery. Te same nazwy i zasady sprawdza baza (schema.sql). */
@@ -47,19 +47,54 @@ export interface ProtocolPhoto {
   src: string;
 }
 
-export interface Protocol {
-  id: string;
+/** To, co wpisuje kierowca i co szef floty może potem poprawić. */
+export interface ProtocolFields {
   kind: ProtocolKind;
-  vehicleId: string | null;
   plate: string;
-  driverName: string;
   mileage: number;
   equipment: EquipmentKey[];
   note: string;
+}
+
+export interface Protocol extends ProtocolFields {
+  id: string;
+  vehicleId: string | null;
+  driverName: string;
   folder: string;
   photos: ProtocolPhoto[];
   createdAt: string;
   mine: boolean;
+  /** Ostatnia poprawka szefa floty i to, co było wpisane na początku. */
+  editedAt?: string | null;
+  original?: ProtocolFields | null;
+}
+
+export const fieldsOf = ({ kind, plate, mileage, equipment, note }: ProtocolFields): ProtocolFields => ({
+  kind,
+  plate,
+  mileage,
+  equipment,
+  note,
+});
+
+/** Czym poprawiony protokół różni się od pierwszego wpisu. */
+export function corrections(p: Protocol): string[] {
+  const o = p.original;
+  if (!o) return [];
+  const names = (from: readonly string[], without: readonly string[]) =>
+    EQUIPMENT.filter((e) => from.includes(e.key) && !without.includes(e.key))
+      .map((e) => e.label)
+      .join(", ");
+  const added = names(p.equipment, o.equipment);
+  const removed = names(o.equipment, p.equipment);
+  return [
+    ...(o.kind !== p.kind ? [`Rodzaj: było ${KIND_LABEL[o.kind].toLowerCase()}`] : []),
+    ...(o.plate !== p.plate ? [`Auto: było ${o.plate}`] : []),
+    ...(o.mileage !== p.mileage ? [`Przebieg: było ${num(o.mileage)} km`] : []),
+    ...(added ? [`Zaznaczone: ${added}`] : []),
+    ...(removed ? [`Odznaczone: ${removed}`] : []),
+    ...(o.note !== p.note ? [o.note ? `Uwagi: było „${o.note}”` : "Uwagi: dopisane"] : []),
+  ];
 }
 
 export const missingEquipment = (equipment: readonly string[]) => EQUIPMENT.filter((e) => !equipment.includes(e.key));
@@ -68,6 +103,16 @@ const plateKey = (plate: string) => plate.toUpperCase().replace(/[^A-Z0-9]/g, ""
 
 /** Folder ze zdjęciami: numer rejestracyjny_data, np. ZS5093L_2026-12-29. */
 export const folderName = (plate: string, at: Date) => `${plateKey(plate)}_${toIso(at)}`;
+
+/** Folder po poprawieniu auta: nowa rejestracja, data protokołu bez zmian. */
+export const movedFolder = (plate: string, folder: string) => `${plateKey(plate)}_${folder.slice(-10)}`;
+
+/** Ścieżka zdjęcia po poprawieniu auta albo rodzaju. Godzina i ujęcie zostają. */
+export function movedPhoto(path: string, folder: string, kind: ProtocolKind, code: string) {
+  const [owner, , file] = path.split("/");
+  const [time, , slot] = file.split("_");
+  return `${owner}/${folder}/${time}_${kind}_${slot}_${code}.jpg`;
+}
 
 /** Nazwa pliku mówi, co na nim jest: 14-05_odbior_przod-lewy_1a2b3c4d.jpg */
 export function photoFileName(kind: ProtocolKind, slot: Slot, at: Date, code: string) {
@@ -110,6 +155,9 @@ export function protocolText(p: Protocol): string {
     "Wyposażenie:",
     ...EQUIPMENT.map((e) => `[${p.equipment.includes(e.key) ? "x" : " "}] ${e.label}`),
     ...(p.note ? ["", "Uwagi:", p.note] : []),
+    ...(p.editedAt
+      ? ["", `Poprawione przez szefa floty: ${stamp.format(new Date(p.editedAt))}`, ...corrections(p).map((c) => `- ${c}`)]
+      : []),
     "",
   ].join("\r\n");
 }

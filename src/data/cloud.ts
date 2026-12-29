@@ -183,6 +183,10 @@ function createPhotoStore(bucket: string) {
         .upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
       if (error) throw error;
     },
+    async copy(from: string, to: string) {
+      const { error } = await db().storage.from(bucket).copy(from, to);
+      if (error) throw error;
+    },
     /** Sprzątanie plików. Niepowodzenie nie przerywa głównej czynności. */
     async remove(paths: string[]) {
       try {

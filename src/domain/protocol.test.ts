@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_SLOTS, folderName, lastMileage, missingEquipment, photoFileName, previousProtocol, protocolText, slotOf } from "./protocol";
+import { ALL_SLOTS, corrections, fieldsOf, folderName, lastMileage, missingEquipment, movedFolder, movedPhoto, photoFileName, previousProtocol, protocolText, slotOf } from "./protocol";
 import type { Protocol } from "./protocol";
 import { crc32, makeZip } from "./zip";
 
@@ -30,6 +30,22 @@ describe("protokół", () => {
   it("nieodznaczone wyposażenie to braki", () => {
     expect(missingEquipment(["kluczyk", "gasnica"])).toHaveLength(7);
     expect(protocolText(make({}))).toContain("[x] Kluczyk do pojazdu\r\n[ ] Wypis z licencji");
+  });
+  it("poprawka pokazuje, co było wpisane na początku", () => {
+    const first = make({});
+    expect(corrections(first)).toEqual([]);
+    const p = make({ kind: "zdanie", mileage: 1100, equipment: ["lampa"], note: "rysa", original: fieldsOf(first), editedAt: "2026-12-29T09:00:00Z" });
+    expect(corrections(p).map((c) => c.replace(/\s/g, " "))).toEqual([
+      "Rodzaj: było odbiór", "Przebieg: było 1000 km", "Zaznaczone: Lampa TAXI", "Odznaczone: Kluczyk do pojazdu", "Uwagi: dopisane",
+    ]);
+    expect(protocolText(p)).toContain("Poprawione przez szefa floty");
+  });
+  it("po zmianie auta zdjęcie zachowuje datę, godzinę i ujęcie", () => {
+    const folder = movedFolder("gd 1x", "ZS5093L_2026-12-29");
+    expect(folder).toBe("GD1X_2026-12-29");
+    expect(movedPhoto("o/ZS5093L_2026-12-29/09-05_odbior_tyl-lewy_1a2b3c4d.jpg", folder, "zdanie", "99999999")).toBe(
+      "o/GD1X_2026-12-29/09-05_zdanie_tyl-lewy_99999999.jpg",
+    );
   });
 });
 

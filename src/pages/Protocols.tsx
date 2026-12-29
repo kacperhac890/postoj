@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { CaretLeft, CheckCircle, ClipboardText, DownloadSimple, FolderSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
+import { CaretLeft, CheckCircle, ClipboardText, DownloadSimple, FolderSimple, PencilSimple, Plus, Trash, XCircle } from "@phosphor-icons/react";
 import { num, plural, toIso } from "../domain/format";
-import { EQUIPMENT, KIND_LABEL, missingEquipment, previousProtocol, slotLabel } from "../domain/protocol";
+import { EQUIPMENT, KIND_LABEL, corrections, missingEquipment, previousProtocol, slotLabel } from "../domain/protocol";
 import type { Protocol } from "../domain/protocol";
 import { describeError, protocolPhotos } from "../data/cloud";
 import { deleteProtocol, downloadFolder, loadOlderProtocols, loadProtocol, loadProtocols, protocolTitle, useProtocols } from "../data/protocols";
 import { useSession } from "../data/session";
+import { EditProtocol } from "../ui/EditProtocol";
 import { Lightbox, Photo } from "../ui/Photos";
 import { toast } from "../ui/Toast";
 import { Badge, Button, Empty, PageHeader, Panel, Plate, Row, Select, cn } from "../ui/kit";
@@ -157,6 +158,7 @@ export function Protocols() {
               p={current}
               previous={previousProtocol(list, current)}
               admin={admin}
+              onSaved={setSingle}
               onGone={() => navigate("/protokoly", { replace: true })}
             />
           ) : id && (!ready || looking) ? (
@@ -216,7 +218,20 @@ function ProtocolRow({ p, index, active, who }: { p: Protocol; index: number; ac
   );
 }
 
-function Details({ p, previous, admin, onGone }: { p: Protocol; previous: Protocol | null; admin: boolean; onGone: () => void }) {
+function Details({
+  p,
+  previous,
+  admin,
+  onSaved,
+  onGone,
+}: {
+  p: Protocol;
+  previous: Protocol | null;
+  admin: boolean;
+  onSaved: (p: Protocol) => void;
+  onGone: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [busy, setBusy] = useState<"zip" | "delete" | null>(null);
   const lacking = missingEquipment(p.equipment).length;
@@ -259,13 +274,19 @@ function Details({ p, previous, admin, onGone }: { p: Protocol; previous: Protoc
           </Link>
           <Plate>{p.plate}</Plate>
           {admin ? (
+            <Button variant="quiet" onClick={() => setEditing(true)} disabled={busy !== null} className="ml-auto">
+              <PencilSimple size={16} />
+              Edytuj
+            </Button>
+          ) : null}
+          {admin ? (
             <button
               type="button"
               onClick={() => void remove()}
               disabled={busy !== null}
               aria-label="Usuń protokół"
               title="Usuń protokół"
-              className="press ml-auto flex h-9 w-9 items-center justify-center rounded-control text-ink-3 hover:bg-red-soft hover:text-red"
+              className="press flex h-9 w-9 items-center justify-center rounded-control text-ink-3 hover:bg-red-soft hover:text-red"
             >
               <Trash size={17} />
             </button>
@@ -286,6 +307,18 @@ function Details({ p, previous, admin, onGone }: { p: Protocol; previous: Protoc
           ) : null}
         </div>
         {p.note ? <p className="mt-3 rounded-control bg-sunken px-3 py-2.5 text-[0.875rem] whitespace-pre-wrap text-ink">{p.note}</p> : null}
+        {p.editedAt ? (
+          <div className="mt-3 text-[0.8125rem] leading-relaxed text-ink-2">
+            <p>Poprawione przez szefa floty, {when(p.editedAt)}</p>
+            <ul className="mt-0.5 text-ink-3">
+              {corrections(p).map((c) => (
+                <li key={c} className="break-words">
+                  {c}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </Panel>
 
       <Panel
@@ -340,6 +373,7 @@ function Details({ p, previous, admin, onGone }: { p: Protocol; previous: Protoc
         </ul>
       </Panel>
 
+      {editing ? <EditProtocol p={p} onClose={() => setEditing(false)} onSaved={onSaved} /> : null}
       {open !== null ? (
         <Lightbox
           photos={p.photos.map((x) => x.src)}

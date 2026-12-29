@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Camera as CameraIcon, CaretLeft, Check, PaperPlaneRight, Plus, X } from "@phosphor-icons/react";
 import { num, toIso } from "../domain/format";
 import { EQUIPMENT, EXTRA_SLOTS, SHOTS, lastMileage, missingEquipment, slotLabel } from "../domain/protocol";
-import type { EquipmentKey, ProtocolKind, Slot } from "../domain/protocol";
+import type { ProtocolKind, Slot } from "../domain/protocol";
 import { mainVehicle } from "../domain/schedule";
 import { currentWeek } from "../domain/week";
 import { describeError } from "../data/cloud";
@@ -24,16 +24,92 @@ import { useSession } from "../data/session";
 import { useFleet } from "../store/useFleet";
 import { Camera, ShotDiagram } from "../ui/Camera";
 import type { Shot } from "../ui/Camera";
+import { SendStatus } from "../ui/SendStatus";
+import type { SendPhase } from "../ui/SendStatus";
 import { toast } from "../ui/Toast";
-import { Button, Empty, Field, PageHeader, Panel, Segmented, Select, TextInput, cn } from "../ui/kit";
+import { Button, Empty, Field, PageHeader, Panel, Segmented, Select, cn } from "../ui/kit";
 import { Spinner } from "../ui/motion";
+import { EquipmentList, MileageInput, NoteInput } from "../ui/ProtocolFields";
 
 /* Protokół auta: rodzaj i auto, zdjęcia dookoła, przebieg, wyposażenie.
    Wypełnia go kierowca z telefonem w ręku, przy aucie. */
 
 const extraShot = (slot: Slot): Shot => ({ slot, label: slotLabel(slot), hint: "Rysa, wgniecenie, wnętrze albo coś, co warto pokazać." });
 
+/* Kółko ma być widać także przy błyskawicznym zapisie, a ptaszka zdążyć zauważyć. */
+const MIN_LOADING_MS = 700;
+const OK_MS = 1400;
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+interface Sending {
+  phase: SendPhase;
+  done: number;
+  all: number;
+  message?: string;
+}
+
+/** Formularz i wysyłka. Po udanym zapisie sam wraca do listy protokołów. */
 export function NewProtocol() {
+  const navigate = useNavigate();
+  const driver = useSession((s) => s.role) === "driver";
+  const [state, setState] = useState<Sending | null>(null);
+  const here = useRef(false);
+
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  async function send() {
+    setState({ phase: "sending", done: 0, all: 0 });
+    const shown = pause(MIN_LOADING_MS);
+    try {
+      await submitDraft((done, all) => setState({ phase: "sending", done, all }));
+      await shown;
+      /* Ktoś cofnął się przyciskiem przeglądarki: wynik mówi dymek, bez przenoszenia. */
+      if (!here.current) return toast.ok("Protokół zapisany.");
+      setState((s) => ({ done: 1, all: 1, ...s, phase: "ok" }));
+      await pause(OK_MS);
+      if (here.current) navigate("/protokoly", { replace: true });
+    } catch (err) {
+      await shown;
+      const message = describeError(err);
+      if (here.current) setState((s) => ({ done: 0, all: 0, ...s, phase: "error", message }));
+      else toast.error(`Protokół nie został wysłany. ${message}`);
+    }
+  }
+
+  return (
+    <>
+      <ProtocolForm sending={state !== null} onSend={() => void send()} />
+      {state ? (
+        <SendStatus
+          phase={state.phase}
+          progress={state.all > 0 ? state.done / state.all : 0}
+          title={state.phase === "ok" ? "Protokół zapisany" : state.phase === "error" ? "Protokół nie został wysłany" : "Wysyłam protokół"}
+          onRetry={() => void send()}
+          onBack={() => setState(null)}
+        >
+          {state.phase === "ok" ? (
+            driver ? "Szef floty już go widzi." : null
+          ) : state.phase === "error" ? (
+            `${state.message} Zdjęcia i wpisane dane zostały.`
+          ) : state.all === 0 ? null : state.done < state.all ? (
+            <span className="num">
+              Zdjęcie {state.done + 1} z {state.all}
+            </span>
+          ) : (
+            "Zapisuję dane"
+          )}
+        </SendStatus>
+      ) : null}
+    </>
+  );
+}
+
+function ProtocolForm({ sending, onSend }: { sending: boolean; onSend: () => void }) {
   const navigate = useNavigate();
   const vehicles = useFleet((s) => s.vehicles);
   const schedule = useFleet((s) => s.schedule);
@@ -43,7 +119,6 @@ export function NewProtocol() {
   const ready = useProtocols((s) => s.ready);
   const draft = useDraft((s) => s.draft);
   const [camera, setCamera] = useState<Shot[] | null>(null);
-  const [progress, setProgress] = useState<[number, number] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,7 +128,8 @@ export function NewProtocol() {
   /* Po odbiorze podpowiadamy zdanie tego samego auta. Bez wcześniejszego
      protokołu: auto z dzisiejszego grafiku albo z tego tygodnia. */
   useEffect(() => {
-    if (!ready || vehicles.length === 0 || ownDraft()) return;
+    /* Po zapisie szkic znika, ale ekran jeszcze pokazuje wynik: nie zaczynamy nowego. */
+    if (sending || !ready || vehicles.length === 0 || ownDraft()) return;
     const last = list.find((p) => p.mine);
     const open = last?.kind === "odbior" && vehicles.some((v) => v.id === last.vehicleId) ? last : null;
     const today = toIso(new Date());
@@ -61,7 +137,7 @@ export function NewProtocol() {
       ? (schedule.find((a) => a.driverId === meId && a.date === today)?.vehicleId ?? mainVehicle(schedule, currentWeek(), meId))
       : null;
     startDraft(open ? "zdanie" : "odbior", open?.vehicleId ?? planned ?? "");
-  }, [ready, vehicles, list, schedule, meId, draft]);
+  }, [sending, ready, vehicles, list, schedule, meId, draft]);
 
   const touched = draft ? draftTouched(draft) : false;
   useEffect(() => {
@@ -73,7 +149,7 @@ export function NewProtocol() {
 
   const header = (
     <PageHeader title="Protokół auta" lead="Obejdź auto dookoła, zrób zdjęcia, wpisz przebieg i zaznacz, co jest w środku.">
-      <Button variant="quiet" onClick={cancel} disabled={progress !== null}>
+      <Button variant="quiet" onClick={cancel} disabled={sending}>
         <CaretLeft size={16} />
         {touched ? "Porzuć" : "Wróć"}
       </Button>
@@ -97,6 +173,7 @@ export function NewProtocol() {
         </Panel>
       </>
     );
+  if (!draft && sending) return null;
   if (!draft)
     return (
       <>
@@ -115,15 +192,9 @@ export function NewProtocol() {
   const lacking = missingEquipment(draft.equipment);
   const km = draft.mileage === "" ? null : Number(draft.mileage);
   const known = car ? lastMileage(list, car.plate) : null;
-  const sending = progress !== null;
   const sorted = [...vehicles].sort((a, b) => a.plate.localeCompare(b.plate));
 
-  const toggle = (key: EquipmentKey) =>
-    patchDraft({
-      equipment: draft.equipment.includes(key) ? draft.equipment.filter((k) => k !== key) : [...draft.equipment, key],
-    });
-
-  async function submit() {
+  function submit() {
     if (sending) return;
     if (!car) return setProblem("Wybierz auto z listy.");
     if (missingShots.length > 0)
@@ -131,15 +202,7 @@ export function NewProtocol() {
     if (km === null) return setProblem("Wpisz przebieg z licznika.");
     if (km > 3_000_000) return setProblem("Przebieg jest za duży. Sprawdź, czy nie ma w nim dodatkowej cyfry.");
     setProblem(null);
-    setProgress([0, 0]);
-    try {
-      const id = await submitDraft((n, all) => setProgress([n, all]));
-      toast.ok(driver ? "Protokół zapisany. Szef floty już go widzi." : "Protokół zapisany.");
-      navigate(`/protokoly/${id}`, { replace: true });
-    } catch (err) {
-      setProblem(`${describeError(err)} Nic nie zginęło: zdjęcia i dane zostają na tym ekranie.`);
-      setProgress(null);
-    }
+    onSend();
   }
 
   return (
@@ -214,55 +277,17 @@ export function NewProtocol() {
               )
             }
           >
-            <span className="relative block">
-              <TextInput
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="np. 23185"
-                value={draft.mileage === "" ? "" : num(Number(draft.mileage))}
-                onChange={(e) => patchDraft({ mileage: e.target.value.replace(/\D/g, "").slice(0, 8) })}
-                className="num pr-12"
-              />
-              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[0.8125rem] text-ink-3">km</span>
-            </span>
+            <MileageInput value={draft.mileage} onChange={(mileage) => patchDraft({ mileage })} />
           </Field>
         </Panel>
 
         <Panel title="Wyposażenie w aucie" aside={<span className="num">{draft.equipment.length} z {EQUIPMENT.length}</span>} flush>
-          <ul>
-            {EQUIPMENT.map((e) => {
-              const on = draft.equipment.includes(e.key);
-              return (
-                <li key={e.key} className="border-b border-line last:border-b-0">
-                  <label className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2.5 hover:bg-sunken/60 md:px-5">
-                    <input type="checkbox" checked={on} onChange={() => toggle(e.key)} className="peer sr-only" />
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] border transition-colors duration-150 peer-focus-visible:shadow-[0_0_0_3px_var(--color-green-soft)]",
-                        on ? "border-green bg-green text-on-green" : "border-line-strong bg-surface",
-                      )}
-                    >
-                      {on ? <Check size={15} weight="bold" /> : null}
-                    </span>
-                    <span className="text-[0.9375rem] text-ink">{e.label}</span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
+          <EquipmentList value={draft.equipment} onChange={(equipment) => patchDraft({ equipment })} />
         </Panel>
 
         <Panel>
           <Field label="Uwagi (nieobowiązkowe)">
-            <textarea
-              value={draft.note}
-              onChange={(e) => patchDraft({ note: e.target.value })}
-              rows={3}
-              maxLength={1000}
-              placeholder="Nowa rysa, brudne wnętrze, świecąca kontrolka"
-              className="w-full resize-y rounded-control border border-line-strong bg-surface px-3 py-2 text-base text-ink outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-3 focus:border-green focus:shadow-[0_0_0_3px_var(--color-green-soft)] md:text-[0.9375rem] dark:bg-sunken"
-            />
+            <NoteInput value={draft.note} onChange={(note) => patchDraft({ note })} />
           </Field>
         </Panel>
 
@@ -277,15 +302,11 @@ export function NewProtocol() {
               {problem}
             </p>
           ) : null}
-          <Button variant="primary" onClick={() => void submit()} disabled={sending} className="h-12 w-full">
-            {sending ? <Spinner /> : <PaperPlaneRight size={17} weight="fill" />}
-            {progress && progress[1] > 0 && progress[0] < progress[1]
-              ? `Wysyłam zdjęcie ${progress[0] + 1} z ${progress[1]}`
-              : sending
-                ? "Zapisuję"
-                : "Zapisz protokół"}
+          <Button variant="primary" onClick={submit} disabled={sending} className="h-12 w-full">
+            <PaperPlaneRight size={17} weight="fill" />
+            Zapisz protokół
           </Button>
-          <p className="text-[0.75rem] leading-snug text-ink-3">Zapisanego protokołu nie da się już zmienić.</p>
+          <p className="text-[0.75rem] leading-snug text-ink-3">{driver ? "Po zapisaniu poprawić go może tylko szef floty." : "Po zapisaniu możesz go jeszcze poprawić."}</p>
         </div>
       </fieldset>
 

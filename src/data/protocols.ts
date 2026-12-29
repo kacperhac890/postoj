@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { ALL_SLOTS, KIND_LABEL, folderName, photoFileName, protocolText, slotOf } from "../domain/protocol";
-import type { EquipmentKey, Protocol, ProtocolKind, Slot } from "../domain/protocol";
+import { ALL_SLOTS, KIND_LABEL, fieldsOf, folderName, movedFolder, movedPhoto, photoFileName, protocolText, slotOf } from "../domain/protocol";
+import type { EquipmentKey, Protocol, ProtocolFields, ProtocolKind, Slot } from "../domain/protocol";
 import { makeZip } from "../domain/zip";
 import type { ZipFile } from "../domain/zip";
 import { useFleet } from "../store/useFleet";
@@ -45,6 +45,8 @@ type Row = {
   folder: string;
   photos: string[];
   created_at: string;
+  edited_at?: string | null;
+  original?: ProtocolFields | null;
 };
 
 const order = (slot: Slot) => ALL_SLOTS.indexOf(slot);
@@ -67,6 +69,8 @@ const fromRow = (r: Row): Protocol => ({
     .sort((a, b) => order(a.slot) - order(b.slot)),
   /* Jeden zapis czasu, żeby porównywanie tekstów działało także z trybem bez konta. */
   createdAt: new Date(r.created_at).toISOString(),
+  editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
+  original: r.original ?? null,
   mine: r.created_by !== null && r.created_by === useSession.getState().user?.id,
 });
 
@@ -310,6 +314,74 @@ export async function submitDraft(onProgress: (done: number, all: number) => voi
   clearDraft();
   await loadProtocols();
   return draft.id;
+}
+
+export interface Correction {
+  kind: ProtocolKind;
+  /** Puste, gdy auto zostaje bez zmian. */
+  vehicleId: string | null;
+  mileage: number;
+  equipment: EquipmentKey[];
+  note: string;
+}
+
+/**
+ * Poprawka szefa floty. Po zmianie auta albo rodzaju zdjęcia dostają nowy
+ * folder i nazwę: najpierw kopia, potem zapis, na końcu sprzątanie starych.
+ * Przerwana w połowie nie psuje protokołu.
+ */
+export async function correctProtocol(p: Protocol, c: Correction): Promise<Protocol> {
+  const car = c.vehicleId && c.vehicleId !== p.vehicleId ? useFleet.getState().vehicles.find((v) => v.id === c.vehicleId) : null;
+  const plate = car?.plate ?? p.plate;
+  const folder = car ? movedFolder(plate, p.folder) : p.folder;
+  const note = c.note.trim();
+  const vehicleId = car?.id ?? p.vehicleId;
+
+  if (!isCloudMode()) {
+    const next: Protocol = {
+      ...p,
+      kind: c.kind,
+      vehicleId,
+      plate,
+      folder,
+      mileage: c.mileage,
+      equipment: c.equipment,
+      note,
+      editedAt: new Date().toISOString(),
+      original: p.original ?? fieldsOf(p),
+    };
+    writeLocal(newest(readLocal().map((x) => (x.id === p.id ? next : x))));
+    return next;
+  }
+
+  const old = p.photos.map((x) => x.src);
+  const move = folder !== p.folder || c.kind !== p.kind;
+  const photos = move ? old.map((src) => movedPhoto(src, folder, c.kind, crypto.randomUUID().slice(0, 8))) : old;
+  let row: Row | undefined;
+  try {
+    if (move) for (const [i, src] of old.entries()) await protocolPhotos.copy(src, photos[i]);
+    const { data, error } = await db()
+      .from("postoj_protocols")
+      .update({ kind: c.kind, vehicle_id: vehicleId, mileage: c.mileage, equipment: c.equipment, note, folder, photos })
+      .eq("id", p.id)
+      .select("*");
+    if (error) throw error;
+    row = (data as Row[])[0];
+    if (!row) throw new Error("Protokół poprawia tylko szef floty.");
+  } catch (err) {
+    /* Mogła zginąć sama odpowiedź. Kopie usuwamy tylko wtedy, gdy na pewno nie są w użyciu. */
+    if (move) {
+      const now = await loadProtocol(p.id).catch(() => undefined);
+      if (now && !now.photos.some((x) => photos.includes(x.src))) void protocolPhotos.remove(photos);
+    }
+    if (/permission denied for table/i.test((err as { message?: string })?.message ?? ""))
+      throw new Error("Baza nie zna jeszcze edycji protokołów. Uruchom schema.sql w Supabase.");
+    throw err;
+  }
+  const next = fromRow(row);
+  useProtocols.setState((s) => ({ list: s.list.map((x) => (x.id === p.id ? next : x)) }));
+  if (move) void protocolPhotos.remove(old);
+  return next;
 }
 
 export async function deleteProtocol(p: Protocol) {

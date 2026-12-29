@@ -89,7 +89,7 @@ export function Toaster() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 mx-auto flex w-full max-w-[420px] flex-col gap-2 px-4 md:right-6 md:bottom-6 md:left-auto md:mx-0 md:px-0"
+      className="stay-toasts pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 mx-auto flex w-full max-w-[420px] flex-col gap-2 px-4 md:right-6 md:bottom-6 md:left-auto md:mx-0 md:px-0"
     >
       {items.map((t) => (
         <Item key={t.id} t={t} />

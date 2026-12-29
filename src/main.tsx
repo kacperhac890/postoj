@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./styles.css";
 import { initSession, useSession } from "./data/session";
+import { PageSlide } from "./layout/PageSlide";
 import { Shell } from "./layout/Shell";
 import { Calculator } from "./pages/Calculator";
 import { Dashboard } from "./pages/Dashboard";
@@ -54,23 +55,27 @@ function App() {
      plików statycznych bez konfiguracji przekierowań. */
   return (
     <HashRouter>
-      <Routes>
-        <Route element={<Shell />}>
-          <Route index element={<Dashboard />} />
-          <Route path="grafik" element={<Schedule />} />
-          <Route path="flota" element={<Fleet />} />
-          <Route path="usterki" element={<Issues />} />
-          <Route path="usterki/:id" element={<Issues />} />
-          <Route path="protokoly" element={<Protocols />} />
-          <Route path="protokoly/nowy" element={<NewProtocol />} />
-          <Route path="protokoly/:id" element={<Protocols />} />
-          <Route path="kierowcy" element={<AdminOnly><Drivers /></AdminOnly>} />
-          <Route path="rozliczenia" element={<Settlements />} />
-          <Route path="kalkulator" element={<AdminOnly><Calculator /></AdminOnly>} />
-          <Route path="ustawienia" element={<Settings />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
+      <PageSlide>
+        {(shown) => (
+          <Routes location={shown}>
+            <Route element={<Shell />}>
+              <Route index element={<Dashboard />} />
+              <Route path="grafik" element={<Schedule />} />
+              <Route path="flota" element={<Fleet />} />
+              <Route path="usterki" element={<Issues />} />
+              <Route path="usterki/:id" element={<Issues />} />
+              <Route path="protokoly" element={<Protocols />} />
+              <Route path="protokoly/nowy" element={<NewProtocol />} />
+              <Route path="protokoly/:id" element={<Protocols />} />
+              <Route path="kierowcy" element={<AdminOnly><Drivers /></AdminOnly>} />
+              <Route path="rozliczenia" element={<Settlements />} />
+              <Route path="kalkulator" element={<AdminOnly><Calculator /></AdminOnly>} />
+              <Route path="ustawienia" element={<Settings />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        )}
+      </PageSlide>
     </HashRouter>
   );
 }
